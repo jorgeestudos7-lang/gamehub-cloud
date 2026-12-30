@@ -46,7 +46,7 @@ export default function AccountPage() {
         password,
         options: {
           data: displayName.trim() ? { display_name: displayName.trim() } : {},
-          emailRedirectTo: window.location.origin + "/auth/confirm?next=%2Fconta",
+          emailRedirectTo: window.location.origin + "/conta",
         },
       });
       setBusy(false);
