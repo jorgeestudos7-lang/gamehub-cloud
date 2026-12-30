@@ -10,23 +10,29 @@ type Game = {
   published: boolean; sort_order: number;
 };
 type Draft = Omit<Game, "id">;
+type AdminUser = { id: string; email?: string; app_metadata?: Record<string, unknown> };
+type PlatformSettings = { id: boolean; hourly_rate_cents: number | null; currency: string };
 const emptyDraft: Draft = {
   slug: "", title: "", description: "", genre: "", platform: "", image_url: "",
   image_alt: "", image_source_url: "", image_credit: "", enabled: false, published: false, sort_order: 100,
 };
 function slugify(value: string) {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 export default function CatalogAdminPage() {
   const supabase = createClient();
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [user, setUser] = useState<{ email?: string; app_metadata?: Record<string, unknown> } | null>(null);
+  const [otp, setOtp] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [user, setUser] = useState<AdminUser | null>(null);
   const [checking, setChecking] = useState(true);
   const [games, setGames] = useState<Game[]>([]);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"catalogo" | "precos" | "pagamentos">("catalogo");
+  const [hourlyPrice, setHourlyPrice] = useState("");
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -35,26 +41,67 @@ export default function CatalogAdminPage() {
     if (error) { setMessage(error.message); return; }
     setGames((data ?? []) as Game[]);
   }
+  async function loadSettings() {
+    const { data, error } = await supabase.from("platform_settings").select("id,hourly_rate_cents,currency").eq("id", true).maybeSingle();
+    if (error) { setMessage("Não foi possível carregar os preços: " + error.message); return; }
+    setHourlyPrice(data?.hourly_rate_cents == null ? "" : (data.hourly_rate_cents / 100).toFixed(2));
+    setSettingsLoaded(true);
+  }
   async function checkUser() {
     const { data } = await supabase.auth.getUser();
-    setUser(data.user as typeof user);
-    if (data.user?.app_metadata?.role === "admin") await loadGames();
+    const current = data.user as AdminUser | null;
+    setUser(current);
+    if (current?.app_metadata?.role === "admin") { await Promise.all([loadGames(), loadSettings()]); }
     setChecking(false);
   }
   useEffect(() => { void checkUser(); }, []);
 
-  async function signIn(event: React.FormEvent<HTMLFormElement>) {
+  async function sendCode(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setMessage("");
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await supabase.auth.signInWithOtp({
+      email: email.trim().toLowerCase(),
+      options: { shouldCreateUser: false },
+    });
     setBusy(false);
-    if (error) { setMessage(error.message); return; }
-    setUser(data.user as typeof user);
-    if (data.user.app_metadata?.role === "admin") await loadGames();
-    else setMessage("Login realizado, mas esta conta ainda não possui permissão de administrador do catálogo.");
-    setPassword("");
+    if (error) { setMessage("Não foi possível enviar o código: " + error.message); return; }
+    setCodeSent(true);
+    setMessage("Se este e-mail estiver cadastrado no Supabase, você receberá um código de acesso. Confira também o spam.");
+  }
+  async function verifyCode(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setMessage("");
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: email.trim().toLowerCase(), token: otp.trim(), type: "email",
+    });
+    setBusy(false);
+    if (error) { setMessage("Código inválido ou expirado. Solicite outro código. " + error.message); return; }
+    const current = data.user as AdminUser | null;
+    setUser(current);
+    if (current?.app_metadata?.role === "admin") {
+      await Promise.all([loadGames(), loadSettings()]);
+      setMessage("Acesso administrativo confirmado.");
+    } else {
+      await supabase.auth.signOut();
+      setUser(null);
+      setMessage("Este e-mail foi autenticado, mas não possui a função de administrador. O acesso foi encerrado.");
+    }
+    setOtp("");
   }
   async function signOut() {
-    await supabase.auth.signOut(); setUser(null); setGames([]); setMessage("");
+    await supabase.auth.signOut(); setUser(null); setGames([]); setMessage(""); setCodeSent(false);
+  }
+  async function savePricing(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const parsed = Number(hourlyPrice.replace(",", "."));
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 99999) { setMessage("Informe um valor por hora válido, maior que zero."); return; }
+    const cents = Math.round(parsed * 100);
+    setBusy(true); setMessage("");
+    const { error } = await supabase.from("platform_settings").upsert({
+      id: true, hourly_rate_cents: cents, currency: "BRL", updated_at: new Date().toISOString(), updated_by: user?.id,
+    }, { onConflict: "id" });
+    setBusy(false);
+    if (error) { setMessage("Falha ao salvar o preço: " + error.message); return; }
+    setHourlyPrice((cents / 100).toFixed(2));
+    setMessage("Preço por hora salvo com sucesso.");
   }
   function editGame(game: Game) {
     setEditingId(game.id);
@@ -100,37 +147,45 @@ export default function CatalogAdminPage() {
     <main className="admin-shell">
       <a className="admin-back" href="/">← Voltar para a Sky Hub</a>
       <section className="admin-login">
-        <span className="admin-eyebrow">SKY HUB • ÁREA RESTRITA</span><h1>Gerenciar catálogo</h1>
-        <p>Entre com sua conta de administrador para adicionar jogos, trocar imagens e controlar a publicação da vitrine.</p>
-        <form onSubmit={signIn} className="admin-form">
-          <label>E-mail<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></label>
-          <label>Senha<input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></label>
-          <button type="submit" disabled={busy}>{busy ? "Entrando..." : "Entrar"}</button>
-        </form>
+        <span className="admin-eyebrow">SKY HUB • ACESSO RESTRITO</span><h1>Painel administrativo</h1>
+        <p>Informe o e-mail já cadastrado na autenticação do Supabase. Enviaremos um código de uso único; não há cadastro público nem senha neste painel.</p>
+        {!codeSent ? (
+          <form onSubmit={sendCode} className="admin-form">
+            <label>E-mail do administrador<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="admin@seudominio.com" /></label>
+            <button type="submit" disabled={busy}>{busy ? "Enviando código..." : "Enviar código por e-mail"}</button>
+          </form>
+        ) : (
+          <form onSubmit={verifyCode} className="admin-form">
+            <label>Código recebido por e-mail<input inputMode="numeric" autoComplete="one-time-code" maxLength={8} required value={otp} onChange={e => setOtp(e.target.value.replace(/\\D/g, ""))} placeholder="Digite o código" /></label>
+            <button type="submit" disabled={busy || otp.trim().length < 6}>{busy ? "Validando..." : "Confirmar e entrar"}</button>
+            <button type="button" className="admin-secondary" disabled={busy} onClick={() => { setCodeSent(false); setOtp(""); setMessage(""); }}>Usar outro e-mail / reenviar</button>
+          </form>
+        )}
         {message && <p className="admin-message">{message}</p>}
       </section>
     </main>
   );
   if (user.app_metadata?.role !== "admin") return (
-    <main className="admin-shell">
-      <a className="admin-back" href="/">← Voltar para a Sky Hub</a>
-      <section className="admin-login">
-        <span className="admin-eyebrow">ACESSO NÃO AUTORIZADO</span><h1>Permissão de administrador necessária</h1>
-        <p>A conta {user.email || "autenticada"} não possui a função <code>role: admin</code> nos metadados protegidos do Supabase.</p>
-        <p>O administrador principal deve atribuir essa função em Authentication → Users → usuário → Raw App Metadata. Não use User Metadata para permissões.</p>
-        <button type="button" onClick={signOut}>Sair</button>
-        {message && <p className="admin-message">{message}</p>}
-      </section>
-    </main>
+    <main className="admin-shell"><section className="admin-login">
+      <span className="admin-eyebrow">ACESSO NÃO AUTORIZADO</span><h1>Administrador necessário</h1>
+      <p>A conta {user.email || "autenticada"} não possui <code>role: admin</code> nos metadados protegidos do Supabase.</p>
+      <p>O acesso foi encerrado. O papel precisa ser atribuído pelo proprietário do projeto em Authentication → Users → usuário → Raw App Metadata. Não use User Metadata para permissões.</p>
+      <button type="button" onClick={signOut}>Voltar ao login</button>
+    </section></main>
   );
 
   return (
     <main className="admin-shell">
       <header className="admin-header">
-        <div><a className="admin-back" href="/">← Ver site</a><span className="admin-eyebrow">SKY HUB • PAINEL ADMINISTRATIVO</span><h1>Catálogo de jogos</h1><p>Gerencie imagens, textos, ordem e disponibilidade sem alterar o código do site.</p></div>
+        <div><a className="admin-back" href="/">← Ver site</a><span className="admin-eyebrow">SKY HUB • CENTRAL DE CONTROLE</span><h1>Painel administrativo</h1><p>Catálogo, preços e preparação dos meios de pagamento em um só lugar.</p></div>
         <button type="button" className="admin-secondary" onClick={signOut}>Sair ({user.email})</button>
       </header>
-      <div className="admin-layout">
+      <nav className="admin-tabs" aria-label="Seções administrativas">
+        <button className={activeTab === "catalogo" ? "active" : ""} onClick={() => { setActiveTab("catalogo"); setMessage(""); }}>Catálogo de games</button>
+        <button className={activeTab === "precos" ? "active" : ""} onClick={() => { setActiveTab("precos"); setMessage(""); }}>Valor por hora</button>
+        <button className={activeTab === "pagamentos" ? "active" : ""} onClick={() => { setActiveTab("pagamentos"); setMessage(""); }}>Pagamentos</button>
+      </nav>
+      {activeTab === "catalogo" && <div className="admin-layout">
         <section className="admin-editor">
           <div className="admin-panel-heading"><h2>{editingId ? "Editar jogo" : "Adicionar jogo"}</h2>{editingId && <button type="button" className="admin-text-button" onClick={newGame}>Cancelar edição</button>}</div>
           <form className="admin-form" onSubmit={saveGame}>
@@ -153,23 +208,42 @@ export default function CatalogAdminPage() {
               <label><input type="checkbox" checked={draft.published} onChange={e => setDraft({...draft,published:e.target.checked})} /> Publicar na página inicial</label>
               <label><input type="checkbox" checked={draft.enabled} onChange={e => setDraft({...draft,enabled:e.target.checked})} /> Marcar como disponível para jogar</label>
             </div>
-            <p className="admin-hint">“Disponível para jogar” é apenas um estado visual neste momento; a liberação real exige integração e validação do host.</p>
+            <p className="admin-hint">“Disponível para jogar” é apenas um estado visual; a liberação real depende da integração e validação do host.</p>
             <button type="submit" disabled={busy}>{busy ? "Salvando..." : editingId ? "Salvar alterações" : "Adicionar ao catálogo"}</button>
           </form>
-          {message && <p className="admin-message">{message}</p>}
         </section>
         <section className="admin-list">
           <div className="admin-panel-heading"><h2>Jogos cadastrados ({games.length})</h2><button type="button" className="admin-text-button" onClick={newGame}>+ Novo</button></div>
-          {games.map(game => (
-            <article className="admin-game-row" key={game.id}>
-              {game.image_url ? <img src={game.image_url} alt="" /> : <div className="admin-no-image">SEM FOTO</div>}
-              <div className="admin-game-details"><strong>{game.title}</strong><span>{game.genre || "Sem gênero"} • {game.published ? "Publicado" : "Rascunho"} • {game.enabled ? "Disponível" : "Em breve"}</span></div>
-              <button type="button" className="admin-text-button" onClick={() => editGame(game)}>Editar</button>
-              <button type="button" className="admin-delete" onClick={() => void deleteGame(game)} aria-label={"Excluir " + game.title}>×</button>
-            </article>
-          ))}
+          {games.map(game => <article className="admin-game-row" key={game.id}>
+            {game.image_url ? <img src={game.image_url} alt="" /> : <div className="admin-no-image">SEM FOTO</div>}
+            <div className="admin-game-details"><strong>{game.title}</strong><span>{game.genre || "Sem gênero"} • {game.published ? "Publicado" : "Rascunho"} • {game.enabled ? "Disponível" : "Em breve"}</span></div>
+            <button type="button" className="admin-text-button" onClick={() => editGame(game)}>Editar</button>
+            <button type="button" className="admin-delete" onClick={() => void deleteGame(game)} aria-label={"Excluir " + game.title}>×</button>
+          </article>)}
         </section>
-      </div>
+      </div>}
+      {activeTab === "precos" && <section className="admin-single-panel">
+        <span className="admin-eyebrow">CONFIGURAÇÃO COMERCIAL</span><h2>Preço de acesso por hora</h2>
+        <p>Defina o valor-base que será usado no cálculo das sessões e, futuramente, na criação das cobranças. O preço não inicia nem cobra sessões por conta própria.</p>
+        <form className="admin-form admin-price-form" onSubmit={savePricing}>
+          <label>Valor por hora (R$)<input type="number" min="0.01" max="99999" step="0.01" required value={hourlyPrice} onChange={e => setHourlyPrice(e.target.value)} placeholder="Ex.: 5,90" /></label>
+          <div className="admin-price-preview"><span>PREÇO CONFIGURADO</span><strong>{hourlyPrice ? Number(hourlyPrice.replace(",", ".")).toLocaleString("pt-BR", {style:"currency",currency:"BRL"}) : "Ainda não definido"}</strong><small>por hora de jogo • BRL</small></div>
+          <button type="submit" disabled={busy || !settingsLoaded}>{busy ? "Salvando..." : "Salvar valor por hora"}</button>
+        </form>
+      </section>}
+      {activeTab === "pagamentos" && <section className="admin-single-panel">
+        <span className="admin-eyebrow">PROVEDOR DE PAGAMENTO</span><h2>AbacatePay</h2>
+        <div className="admin-integration-status"><span className="status-indicator" /> Integração preparada • conexão ainda não ativada</div>
+        <p>Esta etapa reserva o espaço administrativo para acompanhar a integração. Nenhuma cobrança será criada até concluirmos e testarmos o fluxo com a AbacatePay.</p>
+        <div className="admin-integration-grid">
+          <article><span>01 / CREDENCIAIS</span><strong>Armazenamento seguro no servidor</strong><p>A chave secreta ficará em variável de ambiente privada na Vercel, nunca no navegador ou no banco público.</p></article>
+          <article><span>02 / COBRANÇAS</span><strong>Checkout e confirmação</strong><p>O servidor criará cobranças e validará o retorno por webhook assinado antes de liberar créditos ou sessões.</p></article>
+          <article><span>03 / OPERAÇÃO</span><strong>Histórico e conciliação</strong><p>O painel exibirá status, valores, identificadores e falhas sem armazenar dados de cartão.</p></article>
+        </div>
+        <p className="admin-hint">Próxima fase: configurar credenciais de teste da AbacatePay, endpoints server-side e webhook após confirmar o modelo de cobrança e as regras de preço.</p>
+      </section>}
+      {message && <p className="admin-message admin-global-message">{message}</p>}
+      <footer className="admin-footnote">Acesso protegido por Supabase Auth + app_metadata.role = admin + políticas RLS no banco.</footer>
     </main>
   );
 }
