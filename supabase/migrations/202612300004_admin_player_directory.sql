@@ -44,6 +44,7 @@ create trigger on_auth_user_gamehub_profile
   for each row execute function private.sync_gamehub_profile();
 
 revoke all on function private.sync_gamehub_profile() from public, anon, authenticated;
+grant execute on function private.sync_gamehub_profile() to supabase_auth_admin;
 
 insert into public.profiles (id, email, display_name, is_admin, created_at, updated_at)
 select
