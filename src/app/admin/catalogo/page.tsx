@@ -12,6 +12,7 @@ type Game = {
 type Draft = Omit<Game, "id">;
 type AdminUser = { id: string; email?: string; app_metadata?: Record<string, unknown> };
 type PlatformSettings = { id: boolean; hourly_rate_cents: number | null; currency: string };
+type PlayerProfile = { id: string; email: string | null; display_name: string | null; is_admin: boolean; created_at: string };
 const emptyDraft: Draft = {
   slug: "", title: "", description: "", genre: "", platform: "", image_url: "",
   image_alt: "", image_source_url: "", image_credit: "", enabled: false, published: false, sort_order: 100,
@@ -30,7 +31,11 @@ export default function CatalogAdminPage() {
   const [games, setGames] = useState<Game[]>([]);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"catalogo" | "precos" | "pagamentos">("catalogo");
+  const [activeTab, setActiveTab] = useState<"catalogo" | "precos" | "usuarios" | "pagamentos">("catalogo");
+  const [players, setPlayers] = useState<PlayerProfile[]>([]);
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogFilter, setCatalogFilter] = useState<"todos" | "publicados" | "rascunhos" | "disponiveis" | "em-breve">("todos");
+  const [playerSearch, setPlayerSearch] = useState("");
   const [hourlyPrice, setHourlyPrice] = useState("");
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,6 +45,11 @@ export default function CatalogAdminPage() {
     const { data, error } = await supabase.from("games").select("*").order("sort_order").order("title");
     if (error) { setMessage(error.message); return; }
     setGames((data ?? []) as Game[]);
+  }
+  async function loadPlayers() {
+    const { data, error } = await supabase.from("profiles").select("id,email,display_name,is_admin,created_at").order("created_at", { ascending: false });
+    if (error) { setMessage("Não foi possível carregar os usuários. Confira se a migration de diretório de jogadores foi aplicada: " + error.message); return; }
+    setPlayers((data ?? []) as PlayerProfile[]);
   }
   async function loadSettings() {
     const { data, error } = await supabase.from("platform_settings").select("id,hourly_rate_cents,currency").eq("id", true).maybeSingle();
@@ -51,7 +61,7 @@ export default function CatalogAdminPage() {
     const { data } = await supabase.auth.getUser();
     const current = data.user as AdminUser | null;
     setUser(current);
-    if (current?.app_metadata?.role === "admin") { await Promise.all([loadGames(), loadSettings()]); }
+    if (current?.app_metadata?.role === "admin") { await Promise.all([loadGames(), loadSettings(), loadPlayers()]); }
     setChecking(false);
   }
   useEffect(() => { void checkUser(); }, []);
@@ -77,7 +87,7 @@ export default function CatalogAdminPage() {
     const current = data.user as AdminUser | null;
     setUser(current);
     if (current?.app_metadata?.role === "admin") {
-      await Promise.all([loadGames(), loadSettings()]);
+      await Promise.all([loadGames(), loadSettings(), loadPlayers()]);
       setMessage("Acesso administrativo confirmado.");
     } else {
       await supabase.auth.signOut();
@@ -135,6 +145,14 @@ export default function CatalogAdminPage() {
     setMessage(editingId ? "Jogo atualizado." : "Jogo cadastrado.");
     setEditingId(null); setDraft(emptyDraft); await loadGames();
   }
+  async function setGameFlag(game: Game, field: "published" | "enabled", value: boolean) {
+    setBusy(true); setMessage("");
+    const { error } = await supabase.from("games").update({ [field]: value, updated_at: new Date().toISOString() }).eq("id", game.id);
+    setBusy(false);
+    if (error) { setMessage("Não foi possível atualizar " + game.title + ": " + error.message); return; }
+    setGames(current => current.map(item => item.id === game.id ? { ...item, [field]: value } : item));
+    setMessage(field === "published" ? (value ? "Jogo publicado." : "Jogo retirado da página inicial.") : (value ? "Jogo marcado como disponível." : "Jogo marcado como em breve."));
+  }
   async function deleteGame(game: Game) {
     if (!window.confirm("Excluir " + game.title + " do catálogo?")) return;
     const { error } = await supabase.from("games").delete().eq("id", game.id);
@@ -183,9 +201,23 @@ export default function CatalogAdminPage() {
       <nav className="admin-tabs" aria-label="Seções administrativas">
         <button className={activeTab === "catalogo" ? "active" : ""} onClick={() => { setActiveTab("catalogo"); setMessage(""); }}>Catálogo de games</button>
         <button className={activeTab === "precos" ? "active" : ""} onClick={() => { setActiveTab("precos"); setMessage(""); }}>Valor por hora</button>
+        <button className={activeTab === "usuarios" ? "active" : ""} onClick={() => { setActiveTab("usuarios"); setMessage(""); }}>Jogadores ({players.length})</button>
         <button className={activeTab === "pagamentos" ? "active" : ""} onClick={() => { setActiveTab("pagamentos"); setMessage(""); }}>Pagamentos</button>
       </nav>
-      {activeTab === "catalogo" && <div className="admin-layout">
+      {activeTab === "catalogo" && <>
+      <section className="admin-metrics">
+        <article><span>JOGOS CADASTRADOS</span><strong>{games.length}</strong></article>
+        <article><span>PUBLICADOS</span><strong>{games.filter(g => g.published).length}</strong></article>
+        <article><span>DISPONÍVEIS</span><strong>{games.filter(g => g.enabled && g.published).length}</strong></article>
+        <article><span>EM BREVE</span><strong>{games.filter(g => !g.enabled).length}</strong></article>
+      </section>
+      <div className="admin-catalog-toolbar">
+        <input aria-label="Buscar jogos" value={catalogSearch} onChange={e => setCatalogSearch(e.target.value)} placeholder="Buscar por nome, gênero ou slug..." />
+        <select aria-label="Filtrar catálogo" value={catalogFilter} onChange={e => setCatalogFilter(e.target.value as typeof catalogFilter)}>
+          <option value="todos">Todos os jogos</option><option value="publicados">Publicados</option><option value="rascunhos">Rascunhos</option><option value="disponiveis">Disponíveis</option><option value="em-breve">Em breve</option>
+        </select>
+      </div>
+      <div className="admin-layout">
         <section className="admin-editor">
           <div className="admin-panel-heading"><h2>{editingId ? "Editar jogo" : "Adicionar jogo"}</h2>{editingId && <button type="button" className="admin-text-button" onClick={newGame}>Cancelar edição</button>}</div>
           <form className="admin-form" onSubmit={saveGame}>
@@ -214,14 +246,34 @@ export default function CatalogAdminPage() {
         </section>
         <section className="admin-list">
           <div className="admin-panel-heading"><h2>Jogos cadastrados ({games.length})</h2><button type="button" className="admin-text-button" onClick={newGame}>+ Novo</button></div>
-          {games.map(game => <article className="admin-game-row" key={game.id}>
+          {games.filter(game => {
+            const q = catalogSearch.trim().toLowerCase();
+            const matches = !q || [game.title, game.slug, game.genre, game.platform].some(value => (value || "").toLowerCase().includes(q));
+            const filtered = catalogFilter === "todos" || (catalogFilter === "publicados" && game.published) || (catalogFilter === "rascunhos" && !game.published) || (catalogFilter === "disponiveis" && game.enabled) || (catalogFilter === "em-breve" && !game.enabled);
+            return matches && filtered;
+          }).map(game => <article className="admin-game-row" key={game.id}>
             {game.image_url ? <img src={game.image_url} alt="" /> : <div className="admin-no-image">SEM FOTO</div>}
             <div className="admin-game-details"><strong>{game.title}</strong><span>{game.genre || "Sem gênero"} • {game.published ? "Publicado" : "Rascunho"} • {game.enabled ? "Disponível" : "Em breve"}</span></div>
-            <button type="button" className="admin-text-button" onClick={() => editGame(game)}>Editar</button>
+            <div className="admin-game-actions">
+              <button type="button" className="admin-text-button" onClick={() => void setGameFlag(game, "published", !game.published)} disabled={busy}>{game.published ? "Despublicar" : "Publicar"}</button>
+              <button type="button" className="admin-text-button" onClick={() => void setGameFlag(game, "enabled", !game.enabled)} disabled={busy}>{game.enabled ? "Desativar" : "Ativar"}</button>
+              <button type="button" className="admin-text-button" onClick={() => editGame(game)}>Editar</button>
+            </div>
             <button type="button" className="admin-delete" onClick={() => void deleteGame(game)} aria-label={"Excluir " + game.title}>×</button>
           </article>)}
         </section>
-      </div>}
+      </div>
+      </>}
+      {activeTab === "usuarios" && <section className="admin-single-panel admin-users-panel">
+        <span className="admin-eyebrow">GESTÃO DE CONTAS</span><h2>Jogadores e administradores</h2>
+        <p>Diretório sincronizado com as contas do Supabase Auth. A função administrativa é somente leitura nesta tela: permissões privilegiadas continuam sendo controladas nos metadados protegidos do Supabase, nunca pelo navegador.</p>
+        <div className="admin-users-toolbar"><input aria-label="Buscar usuários" value={playerSearch} onChange={e => setPlayerSearch(e.target.value)} placeholder="Buscar por e-mail ou nome..." /><button type="button" className="admin-secondary" onClick={() => void loadPlayers()} disabled={busy}>Atualizar lista</button></div>
+        <div className="admin-user-stats"><span>{players.length} contas registradas</span><span>{players.filter(p => p.is_admin).length} administradores</span><span>{players.filter(p => !p.is_admin).length} jogadores</span></div>
+        <div className="admin-user-list">{players.filter(p => [p.email, p.display_name].some(v => (v || "").toLowerCase().includes(playerSearch.trim().toLowerCase()))).map(player => <article key={player.id}>
+          <div><strong>{player.display_name || "Jogador sem nome"}</strong><span>{player.email || "E-mail não disponível"}</span><small>Desde {new Date(player.created_at).toLocaleDateString("pt-BR")}</small></div>
+          <span className={player.is_admin ? "admin-role admin-role-admin" : "admin-role"}>{player.is_admin ? "ADMINISTRADOR" : "JOGADOR"}</span>
+        </article>)}{players.length === 0 && <p className="admin-hint">Nenhuma conta sincronizada ainda. Novos usuários serão adicionados automaticamente após a migration.</p>}</div>
+      </section>}
       {activeTab === "precos" && <section className="admin-single-panel">
         <span className="admin-eyebrow">CONFIGURAÇÃO COMERCIAL</span><h2>Preço de acesso por hora</h2>
         <p>Defina o valor-base que será usado no cálculo das sessões e, futuramente, na criação das cobranças. O preço não inicia nem cobra sessões por conta própria.</p>
