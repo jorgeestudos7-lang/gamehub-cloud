@@ -1,52 +1,50 @@
-# GameHub Cloud
+# Sky Hub Games Cloud
 
-Base inicial do GameHub Cloud: interface web, arquitetura de controle de sessões e esquema inicial do banco.
+Plataforma de cloud gaming em desenvolvimento, com catálogo público gerenciado pelo Supabase.
 
 ## Estado desta entrega
 
-- Interface inicial em Next.js App Router.
-- Modelo de dados para perfis, catálogo, hosts e sessões.
-- Restrição no banco para impedir mais de uma sessão ocupada simultaneamente.
-- RLS habilitada nas quatro tabelas.
-- Projeto Supabase dedicado em São Paulo; migration inicial aplicada e verificada.
+- Interface Next.js App Router.
+- Catálogo público alimentado dinamicamente pela tabela public.games do Supabase.
+- Imagens de divulgação externas com URL de origem e crédito registrados por jogo.
+- Painel web em /admin/catalogo para criar, editar, ordenar, publicar e remover jogos.
+- Controle de acesso do painel por app_metadata.role = "admin", validado novamente por RLS no banco.
+- Catálogo e painel usam o mesmo Supabase tanto na Vercel quanto em execução local, conforme as variáveis de ambiente.
+- Títulos de demonstração aparecem como "EM BREVE"; não estão confirmados para streaming.
 - Sem conexão com host de jogos ou streaming ainda.
-- Nenhuma credencial secreta incluída neste repositório.
-
-## Requisitos
-
-- Node.js 22+
-- npm
-- Projeto Supabase
 
 ## Executar localmente
 
-```bash
-npm install
-cp .env.example .env.local
-npm run dev
-```
+    npm install
+    cp .env.example .env.local
+    npm run dev
 
-Preencha `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` no `.env.local`. Sem essas variáveis, a interface inicial permanece em modo de demonstração.
+Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY no .env.local. A aplicação local e a publicada consultam o mesmo catálogo quando apontam para o mesmo projeto Supabase.
+
+## Administração do catálogo
+
+Acesse /admin/catalogo e entre com uma conta autenticada que tenha app_metadata.role = "admin".
+
+Para conceder a primeira permissão:
+1. No Supabase, abra Authentication → Users e selecione a conta que será administradora.
+2. Edite Raw App Metadata, preservando os campos existentes e acrescentando "role": "admin".
+3. Salve e faça logout/login novamente para renovar o JWT.
+
+Não use user_metadata para permissões: esse campo é editável pelo próprio usuário. O banco valida a função em app_metadata através de RLS. Nunca exponha service_role ou chaves secretas no navegador.
+
+O painel aceita URL HTTPS de imagem, URL da página de origem e crédito/atribuição. Prefira imagens oficiais ou cujo uso esteja autorizado; uma imagem publicamente acessível não é automaticamente livre de direitos autorais. A URL de origem fica registrada para consulta.
 
 ## Banco de dados
 
-A migration `supabase/migrations/202612300001_initial_gamehub.sql` corresponde ao esquema inicial já aplicado no projeto Supabase GameHub Cloud. Revise-a antes de aplicar em outro ambiente.
+- Migration inicial: supabase/migrations/202612300001_initial_gamehub.sql
+- Catálogo e gestão: supabase/migrations/202612300002_catalogue_media_and_management.sql
 
-## Próximas etapas
-
-1. Implementar cadastro/login com sessão SSR por cookies e confirmação de e-mail.
-2. Implementar operações server-side transacionais para reservar/liberar a sessão única.
-3. Implementar Game Host Agent com conexão de saída autenticada e protocolo restrito.
-4. Integrar streaming WebRTC e testar latência, banda e TURN.
-5. Adicionar monitoramento, limites de sessão e proteção contra abuso.
-6. Integrar jogos somente após validação de origem e licença.
+published controla a visibilidade na vitrine. enabled é um estado operacional separado e não libera uma sessão por si só. A autorização real de jogos dependerá do backend e do host.
 
 ## Segurança
 
-- Nunca colocar `service_role`, `sb_secret_*`, JWT secret, senha do banco ou tokens em arquivos versionados ou variáveis `NEXT_PUBLIC_*`.
-- A chave publicável do Supabase é destinada ao cliente; RLS e autorização server-side continuam obrigatórias.
-- O navegador não escolhe caminhos de executáveis nem envia comandos de shell.
-- O host deve aceitar somente tarefas autenticadas e assinadas, com IDs de jogos previamente permitidos.
-- O Game Host deve rodar em ambiente isolado, sem acesso aos volumes pessoais.
-- A restrição de sessão única no banco é proteção adicional; não substitui autorização server-side.
-- Arquivos `.env*` locais são ignorados pelo Git.
+- RLS habilitada nas tabelas expostas.
+- Leitura pública apenas de jogos publicados; operações de escrita somente para administradores.
+- O navegador usa apenas chave publishable.
+- Nenhum comando arbitrário ou caminho de executável vem do jogador.
+- O host de jogos deverá operar isolado e sem acesso aos volumes pessoais.
