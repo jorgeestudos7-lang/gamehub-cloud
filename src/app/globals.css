@@ -70,3 +70,48 @@
 .admin-delete{width:26px;height:26px;border:1px solid #f18a9b55;border-radius:50%;background:transparent;color:#f18a9b;font-size:18px;cursor:pointer}
 @media(max-width:850px){.admin-layout{grid-template-columns:1fr}.admin-header{align-items:flex-start;flex-direction:column}}
 @media(max-width:520px){.admin-shell{padding:25px 16px}.admin-login,.admin-editor,.admin-list{padding:20px}.admin-two-col{grid-template-columns:1fr}.admin-game-row{gap:8px}.admin-game-row>img,.admin-no-image{width:68px;height:48px}.admin-game-details strong{font-size:10px}}
+
+
+/* Hero visual: game artwork collage instead of the unrelated planet. */
+.hero-art{width:56%;right:-1%;top:0;height:100%;background:radial-gradient(ellipse at 56% 53%,#7554c64a,transparent 62%);overflow:visible}
+.planet,.orbit,.art-cross{display:none!important}
+.game-stack{position:absolute;inset:8% 0 8% 0;perspective:1200px}
+.hero-game-card{position:absolute;overflow:hidden;border:1px solid #d8cbff55;border-radius:13px;background:#141326;box-shadow:0 28px 75px #0009}
+.hero-game-card img{display:block;width:100%;height:100%;object-fit:cover}
+.hero-game-card:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#07071308 35%,#070713d9 100%);pointer-events:none}
+.hero-game-card>span{position:absolute;z-index:2;left:15px;bottom:13px;color:#fff;font:700 12px 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:1px;text-shadow:0 2px 8px #000}
+.hero-game-main{width:min(37vw,465px);height:min(25vw,315px);min-height:235px;right:9%;top:20%;z-index:3;transform:rotate(3deg);box-shadow:0 32px 90px #000b,0 0 60px #9c7cff30}
+.hero-game-left{width:min(21vw,255px);height:min(15vw,180px);left:1%;top:31%;z-index:2;transform:rotate(-11deg)}
+.hero-game-right{width:min(21vw,255px);height:min(15vw,180px);right:0;top:54%;z-index:4;transform:rotate(9deg)}
+.hero-game-overlay{position:absolute;z-index:2;left:22px;right:20px;bottom:20px;display:flex;flex-direction:column;gap:6px}
+.hero-game-overlay span{font:8px 'DM Mono',monospace;color:#9ff4e9;letter-spacing:1.4px}
+.hero-game-overlay strong{font:800 clamp(24px,3vw,39px) 'Barlow Condensed',Impact,sans-serif;color:#fff;text-transform:uppercase;line-height:.95;text-shadow:0 3px 18px #000}
+.hero-game-overlay small{font:7px 'DM Mono',monospace;color:#d6d1e8;letter-spacing:1px}
+.hero-game-fallback{width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:radial-gradient(circle at 65% 35%,#7045b9,#15152c 68%);color:#fff}
+.hero-game-fallback span{font:10px 'DM Mono',monospace;letter-spacing:5px;color:#b9a4ff}
+.hero-game-fallback b{font:900 80px 'Barlow Condensed',Impact,sans-serif}
+.hero-art .chip-top{top:13%;left:0;max-width:230px}
+.hero-art .chip-bottom{bottom:12%;right:3%}
+.hero-controller{position:absolute;z-index:5;width:105px;right:8%;bottom:8%;color:#bda8ff;filter:drop-shadow(0 8px 20px #000b);transform:rotate(-12deg)}
+.hero-controller svg{display:block;width:100%}
+@media(max-width:900px){
+ .hero-art{width:59%;right:-8%;opacity:.95}
+ .hero-game-main{width:42vw;height:29vw;right:7%}
+ .hero-game-left{width:24vw;height:18vw}
+ .hero-game-right{width:23vw;height:17vw}
+}
+@media(max-width:620px){
+ .hero{min-height:760px}
+ .hero-art{width:112%;height:43%;right:-12%;top:auto;bottom:0;opacity:.9}
+ .game-stack{inset:0}
+ .hero-game-main{width:65vw;height:44vw;min-height:175px;right:15%;top:12%}
+ .hero-game-left{width:38vw;height:27vw;left:0;top:27%}
+ .hero-game-right{width:37vw;height:26vw;right:0;top:53%}
+ .hero-art .chip-top{top:0;left:2%;font-size:7px;padding:9px 11px}
+ .hero-art .chip-bottom{bottom:0;right:0;font-size:6px;padding:9px 10px}
+ .hero-controller{width:72px;right:12%;bottom:4%}
+ .hero-game-overlay{left:13px;bottom:13px}
+ .hero-game-overlay strong{font-size:24px}
+ .hero-game-overlay span,.hero-game-overlay small{font-size:6px}
+ .hero-game-card>span{font-size:9px;left:10px;bottom:9px}
+}
