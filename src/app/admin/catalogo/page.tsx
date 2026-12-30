@@ -148,7 +148,7 @@ export default function CatalogAdminPage() {
       <a className="admin-back" href="/">← Voltar para a Sky Hub</a>
       <section className="admin-login">
         <span className="admin-eyebrow">SKY HUB • ACESSO RESTRITO</span><h1>Painel administrativo</h1>
-        <p>Informe o e-mail já cadastrado na autenticação do Supabase. Enviaremos um código de uso único; não há cadastro público nem senha neste painel.</p>
+        <p>Informe o e-mail já cadastrado na autenticação do Supabase. Enviaremos um código de segurança de 6 dígitos; não há cadastro público nem senha neste painel.</p>
         {!codeSent ? (
           <form onSubmit={sendCode} className="admin-form">
             <label>E-mail do administrador<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="admin@seudominio.com" /></label>
@@ -156,8 +156,8 @@ export default function CatalogAdminPage() {
           </form>
         ) : (
           <form onSubmit={verifyCode} className="admin-form">
-            <label>Código recebido por e-mail<input inputMode="numeric" autoComplete="one-time-code" maxLength={8} required value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="Digite o código" /></label>
-            <button type="submit" disabled={busy || otp.trim().length < 6}>{busy ? "Validando..." : "Confirmar e entrar"}</button>
+            <label>Código de 6 dígitos recebido por e-mail<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} minLength={6} pattern="[0-9]{6}" required value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="000000" /></label>
+            <button type="submit" disabled={busy || otp.trim().length !== 6}>{busy ? "Validando..." : "Confirmar e entrar"}</button>
             <button type="button" className="admin-secondary" disabled={busy} onClick={() => { setCodeSent(false); setOtp(""); setMessage(""); }}>Usar outro e-mail / reenviar</button>
           </form>
         )}
