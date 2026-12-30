@@ -117,8 +117,15 @@ create table if not exists private.payment_webhook_config (
 );
 revoke all on private.payment_webhook_config from public, anon, authenticated;
 insert into private.payment_webhook_config(id, secret_hash)
-values (true, encode(digest('4230d9cf02020929db3dcde1a244348d156e70c986bcd3bbfd66e034ac78019e', 'sha256'), 'hex'))
+values (true, '189269a80f6e3ed3e8d35e4e9b455d0131c1c89a01e61a38f88845b24ac1b838')
 on conflict (id) do update set secret_hash = excluded.secret_hash, updated_at = now();
+
+create table if not exists public.payment_webhook_events (
+  event_id text primary key,
+  received_at timestamptz not null default now()
+);
+alter table public.payment_webhook_events enable row level security;
+revoke all on public.payment_webhook_events from public, anon, authenticated;
 
 create or replace function public.process_abacatepay_webhook(
   p_webhook_secret text,
@@ -138,7 +145,7 @@ declare
   v_expected_hash text;
 begin
   select secret_hash into v_expected_hash from private.payment_webhook_config where id = true;
-  if v_expected_hash is null or encode(digest(coalesce(p_webhook_secret, ''), 'sha256'), 'hex') <> v_expected_hash then
+  if v_expected_hash is null or encode(extensions.digest(coalesce(p_webhook_secret, ''), 'sha256'), 'hex') <> v_expected_hash then
     raise exception 'Invalid webhook secret';
   end if;
   if p_event_id is null or p_event_id = '' then raise exception 'Missing webhook event id'; end if;
@@ -170,3 +177,6 @@ begin
   return true;
 end;
 $$;
+
+revoke all on function public.process_abacatepay_webhook(text,text,text,text,integer) from public, authenticated;
+grant execute on function public.process_abacatepay_webhook(text,text,text,text,integer) to anon;
