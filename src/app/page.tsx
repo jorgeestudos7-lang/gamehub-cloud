@@ -1,5 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 
+export const dynamic = "force-dynamic";
+
 type CatalogGame = {
   id: string; slug: string; title: string; description: string | null; genre: string | null;
   platform: string | null; image_url: string | null; image_alt: string | null;
