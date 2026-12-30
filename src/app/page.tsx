@@ -36,7 +36,7 @@ export default async function Home() {
       <nav className="topbar">
         <a className="brand" href="#" aria-label="Sky Hub Games Cloud - início"><span className="brand-symbol"><span /></span><span className="brand-name">SKY HUB <b>GAMES CLOUD</b></span></a>
         <div className="nav-links"><a href="#catalogo">Jogos</a><a href="#como-funciona">Como funciona</a></div>
-        <a className="nav-cta" href="#catalogo">Explorar <span>↗</span></a>
+        <a className="nav-cta" href="/conta">Entrar / Criar conta <span>↗</span></a>
       </nav>
       <section className="hero">
         <div className="hero-glow hero-glow-one" /><div className="hero-glow hero-glow-two" />
