@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
-type AccountUser = { id: string; email?: string; user_metadata?: Record<string, unknown> };
+type AccountUser = { id: string; email?: string; user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> };
 
 export default function AccountPage() {
   const supabase = createClient();
@@ -14,6 +14,12 @@ export default function AccountPage() {
   const [user, setUser] = useState<AccountUser | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    if (user?.app_metadata?.role === "admin") {
+      window.location.replace("/admin/catalogo");
+    }
+  }, [user]);
 
   useEffect(() => {
     let active = true;
@@ -84,7 +90,7 @@ export default function AccountPage() {
         <section className="admin-login account-panel">
           <span className="admin-eyebrow">SKY HUB • SUA CONTA</span>
           <h1>Você está conectado.</h1>
-          <p>Conta autenticada com sucesso. Use este acesso para acompanhar os próximos recursos da plataforma.</p>
+          <p>Conta autenticada com sucesso. {user.app_metadata?.role === "admin" ? "Redirecionando para o painel administrativo..." : "Use este acesso para acompanhar os próximos recursos da plataforma."}</p>
           <div className="account-user"><span>E-MAIL DA CONTA</span><strong>{user.email}</strong></div>
           {message && <p className="admin-message">{message}</p>}
           <button type="button" onClick={() => void signOut()} disabled={busy}>{busy ? "Saindo..." : "Sair da conta"}</button>
