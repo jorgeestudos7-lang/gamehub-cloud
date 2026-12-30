@@ -10,15 +10,17 @@ create index if not exists profiles_email_idx on public.profiles (lower(email));
 create schema if not exists private;
 revoke all on schema private from public, anon, authenticated;
 grant usage on schema private to supabase_auth_admin;
-grant select, insert, update on public.profiles to supabase_auth_admin;
-
 create or replace function private.sync_gamehub_profile()
 returns trigger
 language plpgsql
-security invoker
-set search_path = public, pg_temp
+security definer
+set search_path = ''
 as $$
 begin
+  if pg_catalog.pg_trigger_depth() < 1 then
+    raise exception 'Profile synchronization must run from the auth.users trigger.';
+  end if;
+
   insert into public.profiles (id, email, display_name, is_admin, created_at, updated_at)
   values (
     new.id,
