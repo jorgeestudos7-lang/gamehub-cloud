@@ -48,9 +48,17 @@ export default async function Home() {
           <div className="hero-stats"><div><strong>01</strong><span>JOGADOR POR SESSÃO</span></div><div><strong>0</strong><span>INSTALAÇÕES NO NAVEGADOR</span></div><div><strong>∞</strong><span>POSSIBILIDADES</span></div></div>
         </div>
         <div className="hero-art" aria-hidden="true">
-          <div className="orbit orbit-a" /><div className="orbit orbit-b" /><div className="planet planet-back" /><div className="planet planet-main"><div className="planet-shine" /></div>
-          <div className="floating-chip chip-top"><span>✦</span> PLAY BEYOND LIMITS</div><div className="floating-chip chip-bottom"><span className="chip-live" /> CLOUD SYSTEM / ONLINE SOON</div>
-          <div className="art-cross cross-one">✳</div><div className="art-cross cross-two">✧</div>
+          <div className="game-stack">
+            {games[1]?.image_url && <div className="hero-game-card hero-game-left"><img src={games[1].image_url} alt="" /><span>{games[1].title}</span></div>}
+            {games[2]?.image_url && <div className="hero-game-card hero-game-right"><img src={games[2].image_url} alt="" /><span>{games[2].title}</span></div>}
+            <div className="hero-game-card hero-game-main">
+              {games[0]?.image_url ? <img src={games[0].image_url} alt="" /> : <div className="hero-game-fallback"><span>SKY HUB</span><b>GAMES</b></div>}
+              <div className="hero-game-overlay"><span>SKY HUB EXCLUSIVE</span><strong>{games[0]?.title || "SUA PRÓXIMA PARTIDA"}</strong><small>JOGUE DIRETO DO NAVEGADOR</small></div>
+            </div>
+          </div>
+          <div className="floating-chip chip-top"><span>✦</span> SEU PRÓXIMO JOGO COMEÇA AQUI</div>
+          <div className="floating-chip chip-bottom"><span className="chip-live" /> CLOUD GAMING / EM DESENVOLVIMENTO</div>
+          <div className="hero-controller" aria-hidden="true"><svg viewBox="0 0 120 72" fill="none"><path d="M34 13h52c10 0 17 7 20 17l9 25c3 9-7 16-15 11L79 51H41L20 66C12 72 2 64 5 55l9-25c3-10 10-17 20-17Z" fill="currentColor" fillOpacity=".12" stroke="currentColor" strokeWidth="2"/><path d="M30 29v18M21 38h18" stroke="currentColor" strokeWidth="4" strokeLinecap="round"/><circle cx="83" cy="32" r="4" fill="currentColor"/><circle cx="96" cy="43" r="4" fill="currentColor"/><circle cx="70" cy="43" r="4" fill="currentColor"/></svg></div>
         </div>
         <div className="hero-bottom-line"><span>PLAY WITHOUT LIMITS</span><span>SCROLL TO EXPLORE ↓</span></div>
       </section>
