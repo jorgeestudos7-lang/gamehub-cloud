@@ -284,15 +284,20 @@ export default function CatalogAdminPage() {
         </form>
       </section>}
       {activeTab === "pagamentos" && <section className="admin-single-panel">
-        <span className="admin-eyebrow">PROVEDOR DE PAGAMENTO</span><h2>AbacatePay</h2>
-        <div className="admin-integration-status"><span className="status-indicator" /> Integração preparada • conexão ainda não ativada</div>
-        <p>Esta etapa reserva o espaço administrativo para acompanhar a integração. Nenhuma cobrança será criada até concluirmos e testarmos o fluxo com a AbacatePay.</p>
+        <span className="admin-eyebrow">PROVEDOR DE PAGAMENTO</span><h2>AbacatePay • Pix</h2>
+        <div className="admin-integration-status"><span className="status-indicator" /> Integração Pix implementada • aguardando ativação operacional</div>
+        <p>O fluxo de pagamento já está desenvolvido no servidor e conectado à carteira de créditos. Esta tela não é mais apenas uma reserva visual: falta concluir a configuração da conta AbacatePay e validar uma compra de teste de ponta a ponta.</p>
         <div className="admin-integration-grid">
-          <article><span>01 / CREDENCIAIS</span><strong>Armazenamento seguro no servidor</strong><p>A chave secreta ficará em variável de ambiente privada na Vercel, nunca no navegador ou no banco público.</p></article>
-          <article><span>02 / COBRANÇAS</span><strong>Checkout e confirmação</strong><p>O servidor criará cobranças e validará o retorno por webhook assinado antes de liberar créditos ou sessões.</p></article>
-          <article><span>03 / OPERAÇÃO</span><strong>Histórico e conciliação</strong><p>O painel exibirá status, valores, identificadores e falhas sem armazenar dados de cartão.</p></article>
+          <article><span>01 / CRIAÇÃO DO PIX</span><strong>Endpoint de cobrança implementado</strong><p>O servidor cria pedidos para os pacotes de créditos, solicita o Pix à API v2 e devolve QR Code e código copia e cola ao jogador.</p></article>
+          <article><span>02 / CONFIRMAÇÃO</span><strong>Webhook com validação de segurança</strong><p>O endpoint valida o segredo e a assinatura HMAC do evento. Só uma confirmação válida e com valor correspondente pode aprovar o pedido.</p></article>
+          <article><span>03 / CARTEIRA</span><strong>Crédito automático e histórico</strong><p>Após a confirmação, o banco atualiza a carteira e registra a transação com proteção contra eventos e pagamentos duplicados.</p></article>
         </div>
-        <p className="admin-hint">Próxima fase: configurar credenciais de teste da AbacatePay, endpoints server-side e webhook após confirmar o modelo de cobrança e as regras de preço.</p>
+        <div className="admin-integration-grid">
+          <article><span>CONFIGURAÇÃO PENDENTE</span><strong>Chave API da AbacatePay</strong><p>Conferir se a variável privada <code>ABACATEPAY_API_KEY</code> na Vercel Production contém uma chave válida do Modo Teste, com permissão para criar cobranças transparentes.</p></article>
+          <article><span>CONFIGURAÇÃO PENDENTE</span><strong>Webhook de pagamento</strong><p>Cadastrar na AbacatePay o endereço <code>/api/webhooks/abacatepay</code> do domínio da Sky Hub e o evento <code>transparent.completed</code>, usando o segredo configurado no servidor.</p></article>
+          <article><span>VALIDAÇÃO FINAL</span><strong>Compra de teste ponta a ponta</strong><p>Gerar um Pix de teste, simular o pagamento no ambiente de desenvolvimento e conferir a aprovação do pedido, o saldo e o extrato do jogador.</p></article>
+        </div>
+        <p className="admin-hint">Importante: o saldo do jogador só é liberado depois da confirmação validada pelo webhook. A integração ainda não deve ser considerada pronta para receber pagamentos reais até a conclusão do teste.</p>
       </section>}
       {message && <p className="admin-message admin-global-message">{message}</p>}
       <footer className="admin-footnote">Acesso protegido por Supabase Auth + app_metadata.role = admin + políticas RLS no banco.</footer>
