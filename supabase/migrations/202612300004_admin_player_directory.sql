@@ -7,10 +7,15 @@ alter table public.profiles
 create index if not exists profiles_created_at_idx on public.profiles (created_at desc);
 create index if not exists profiles_email_idx on public.profiles (lower(email));
 
-create or replace function public.sync_gamehub_profile()
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+grant usage on schema private to supabase_auth_admin;
+grant select, insert, update on public.profiles to supabase_auth_admin;
+
+create or replace function private.sync_gamehub_profile()
 returns trigger
 language plpgsql
-security definer
+security invoker
 set search_path = public, pg_temp
 as $$
 begin
@@ -36,7 +41,9 @@ drop trigger if exists on_auth_user_gamehub_profile on auth.users;
 create trigger on_auth_user_gamehub_profile
   after insert or update of email, raw_user_meta_data, raw_app_meta_data
   on auth.users
-  for each row execute function public.sync_gamehub_profile();
+  for each row execute function private.sync_gamehub_profile();
+
+revoke all on function private.sync_gamehub_profile() from public, anon, authenticated;
 
 insert into public.profiles (id, email, display_name, is_admin, created_at, updated_at)
 select
