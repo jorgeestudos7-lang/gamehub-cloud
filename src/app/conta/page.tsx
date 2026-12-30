@@ -7,10 +7,10 @@ type AccountUser = { id: string; email?: string; user_metadata?: Record<string, 
 
 export default function AccountPage() {
   const supabase = createClient();
-  const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [otp, setOtp] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
   const [user, setUser] = useState<AccountUser | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -23,54 +23,47 @@ export default function AccountPage() {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user as AccountUser | null);
     });
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("confirmado") === "1") setMessage("E-mail confirmado! Agora você já pode entrar na sua conta.");
-    if (params.get("erro") === "confirmacao") setMessage("Não foi possível confirmar o e-mail. Solicite um novo cadastro ou confira se o link ainda está válido.");
     return () => { active = false; subscription.unsubscribe(); };
   }, []);
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
+  async function sendCode(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setMessage("");
     const normalizedEmail = email.trim().toLowerCase();
-
-    if (mode === "signup") {
-      if (password.length < 8) {
-        setBusy(false);
-        setMessage("Use uma senha com pelo menos 8 caracteres.");
-        return;
-      }
-      const { data, error } = await supabase.auth.signUp({
-        email: normalizedEmail,
-        password,
-        options: {
-          data: displayName.trim() ? { display_name: displayName.trim() } : {},
-          emailRedirectTo: window.location.origin + "/conta",
-        },
-      });
-      setBusy(false);
-      if (error) { setMessage("Não foi possível criar a conta: " + error.message); return; }
-      if (data.session && data.user) {
-        setUser(data.user as AccountUser);
-        setMessage("Conta criada e acesso iniciado com sucesso.");
-      } else {
-        setMode("login");
-        setPassword("");
-        setMessage("Cadastro iniciado! Enviamos um e-mail de confirmação. Abra a mensagem e confirme seu endereço antes de entrar. Confira também o spam.");
-      }
-      return;
-    }
-
-    const { data, error } = await supabase.auth.signInWithPassword({
+    const { error } = await supabase.auth.signInWithOtp({
       email: normalizedEmail,
-      password,
+      options: {
+        shouldCreateUser: true,
+        data: displayName.trim() ? { display_name: displayName.trim() } : {},
+      },
     });
     setBusy(false);
-    if (error) { setMessage("Não foi possível entrar: " + error.message); return; }
+    if (error) {
+      setMessage("Não foi possível enviar o código: " + error.message);
+      return;
+    }
+    setCodeSent(true);
+    setMessage("Se o endereço puder ser utilizado, enviaremos um código de 6 dígitos. Confira a caixa de entrada e o spam.");
+  }
+
+  async function verifyCode(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: email.trim().toLowerCase(),
+      token: otp.trim(),
+      type: "email",
+    });
+    setBusy(false);
+    if (error) {
+      setMessage("Código inválido ou expirado. Solicite um novo código. " + error.message);
+      return;
+    }
     setUser(data.user as AccountUser);
-    setPassword("");
-    setMessage("Login realizado com sucesso.");
+    setOtp("");
+    setMessage("E-mail confirmado e acesso iniciado com sucesso.");
   }
 
   async function signOut() {
@@ -79,6 +72,8 @@ export default function AccountPage() {
     setBusy(false);
     if (error) { setMessage("Não foi possível sair: " + error.message); return; }
     setUser(null);
+    setCodeSent(false);
+    setOtp("");
     setMessage("Você saiu da sua conta.");
   }
 
@@ -103,27 +98,29 @@ export default function AccountPage() {
       <a className="admin-back" href="/">← Voltar para a Sky Hub</a>
       <section className="admin-login account-panel">
         <span className="admin-eyebrow">SKY HUB • ÁREA DO JOGADOR</span>
-        <h1>{mode === "signup" ? "Crie sua conta." : "Entre para jogar."}</h1>
-        <p>{mode === "signup" ? "Cadastre seu e-mail e crie uma senha. Enviaremos uma mensagem para confirmar que o endereço é seu." : "Entre com o e-mail e a senha cadastrados na Sky Hub Games Cloud."}</p>
-        <form onSubmit={submit} className="admin-form">
-          {mode === "signup" && (
+        <h1>{codeSent ? "Confira seu e-mail." : "Entre ou crie sua conta."}</h1>
+        <p>{codeSent ? "Enviamos um código de segurança para seu endereço. Digite os 6 números abaixo para confirmar o e-mail e acessar sua conta." : "Informe seu e-mail. Se já tiver uma conta, você entra; se for seu primeiro acesso, a conta será criada automaticamente. Não precisa criar nem lembrar senha."}</p>
+        {!codeSent ? (
+          <form onSubmit={sendCode} className="admin-form">
             <label>Nome (opcional)
               <input type="text" autoComplete="name" value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Como podemos chamar você?" />
             </label>
-          )}
-          <label>E-mail
-            <input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="voce@exemplo.com" />
-          </label>
-          <label>Senha
-            <input type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={8} required value={password} onChange={e => setPassword(e.target.value)} placeholder="Mínimo de 8 caracteres" />
-          </label>
-          <button type="submit" disabled={busy}>{busy ? "Aguarde..." : mode === "signup" ? "Criar minha conta" : "Entrar"}</button>
-        </form>
-        <button type="button" className="admin-secondary account-switch" disabled={busy} onClick={() => { setMode(mode === "signup" ? "login" : "signup"); setPassword(""); setMessage(""); }}>
-          {mode === "signup" ? "Já tenho uma conta — entrar" : "Ainda não tenho conta — criar cadastro"}
-        </button>
+            <label>E-mail
+              <input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="voce@exemplo.com" />
+            </label>
+            <button type="submit" disabled={busy}>{busy ? "Enviando código..." : "Enviar código de acesso"}</button>
+          </form>
+        ) : (
+          <form onSubmit={verifyCode} className="admin-form">
+            <label>Código de 6 dígitos
+              <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} minLength={6} pattern="[0-9]{6}" required value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000" />
+            </label>
+            <button type="submit" disabled={busy || otp.length !== 6}>{busy ? "Validando..." : "Confirmar e entrar"}</button>
+            <button type="button" className="admin-secondary account-switch" disabled={busy} onClick={() => { setCodeSent(false); setOtp(""); setMessage(""); }}>Usar outro e-mail / reenviar</button>
+          </form>
+        )}
         {message && <p className="admin-message">{message}</p>}
-        <p className="account-note">Sua conta de jogador não concede acesso administrativo. O painel administrativo possui autenticação e permissões separadas.</p>
+        <p className="account-note">O acesso é sempre feito por código temporário enviado ao e-mail. Nenhuma senha é solicitada ou necessária. Sua conta de jogador não concede acesso administrativo.</p>
       </section>
     </main>
   );
