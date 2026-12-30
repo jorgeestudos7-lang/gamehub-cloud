@@ -140,3 +140,13 @@
 .admin-global-message{max-width:850px;margin:15px 0}
 .admin-footnote{padding:22px 0;color:#77758e;font-size:9px;border-top:1px solid #ffffff18;margin-top:28px}
 @media(max-width:650px){.admin-single-panel{padding:20px}.admin-integration-grid{grid-template-columns:1fr}.admin-tabs button{flex:1;padding:10px 8px;font-size:9px}}
+
+
+/* Player account */
+.account-panel{max-width:500px}
+.account-panel h1{line-height:.98}
+.account-switch{width:100%;margin-top:13px}
+.account-note{margin-top:18px;color:#85829b!important;font-size:10px!important}
+.account-user{display:flex;flex-direction:column;gap:8px;padding:16px;margin:18px 0;border:1px solid #ffffff20;border-radius:8px;background:#090b18}
+.account-user span{font:8px 'DM Mono',monospace;color:#9e8bd7;letter-spacing:1.2px}
+.account-user strong{font-size:13px;color:#fff;overflow-wrap:anywhere}
