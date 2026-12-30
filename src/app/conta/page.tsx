@@ -1,74 +1,130 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 type AccountUser = { id: string; email?: string; user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> };
+type PlayerProfile = { id: string; email: string | null; display_name: string | null; wallet_balance_cents: number; created_at: string };
+type CreditOrder = {
+  id: string; amount_cents: number; credits_cents: number; status: "pending" | "paid" | "expired" | "failed";
+  provider_payment_id: string | null; pix_br_code: string | null; pix_qr_base64: string | null;
+  expires_at: string | null; paid_at: string | null; created_at: string;
+};
+type CreditTransaction = { id: string; transaction_type: string; amount_cents: number; balance_after_cents: number; description: string; created_at: string };
+type PlayerGame = { id: string; slug: string; title: string; description: string | null; genre: string | null; image_url: string | null; enabled: boolean };
+type PlayerSession = { id: string; status: string; requested_at: string; started_at: string | null; ended_at: string | null; queue_position: number | null; failure_reason: string | null; games?: { title: string } | { title: string }[] | null };
+
+const CREDIT_PACKAGES = [
+  { amount: 2000, label: "R$ 20", name: "Inicial", detail: "Para experimentar" },
+  { amount: 5000, label: "R$ 50", name: "Popular", detail: "Mais escolhido" },
+  { amount: 10000, label: "R$ 100", name: "Avançado", detail: "Mais tempo de jogo" },
+  { amount: 20000, label: "R$ 200", name: "Máximo", detail: "Para longas sessões" },
+];
+
+function money(cents: number | null | undefined) {
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format((Number(cents) || 0) / 100);
+}
+function dateTime(value: string | null | undefined) {
+  if (!value) return "—";
+  return new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
+function sessionGameTitle(session: PlayerSession) {
+  const relation = session.games;
+  if (Array.isArray(relation)) return relation[0]?.title || "Jogo";
+  return relation?.title || "Jogo";
+}
 
 export default function AccountPage() {
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [otp, setOtp] = useState("");
   const [codeSent, setCodeSent] = useState(false);
   const [user, setUser] = useState<AccountUser | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [profile, setProfile] = useState<PlayerProfile | null>(null);
+  const [orders, setOrders] = useState<CreditOrder[]>([]);
+  const [transactions, setTransactions] = useState<CreditTransaction[]>([]);
+  const [sessions, setSessions] = useState<PlayerSession[]>([]);
+  const [games, setGames] = useState<PlayerGame[]>([]);
+  const [hourlyRateCents, setHourlyRateCents] = useState<number | null>(null);
+  const [activeTab, setActiveTab] = useState<"inicio" | "creditos" | "jogos" | "historico" | "perfil">("inicio");
+  const [selectedAmount, setSelectedAmount] = useState(5000);
+  const [payment, setPayment] = useState<CreditOrder | null>(null);
   const [busy, setBusy] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
   const [message, setMessage] = useState("");
-
-  useEffect(() => {
-    if (user?.app_metadata?.role === "admin") {
-      window.location.replace("/admin/catalogo");
-    }
-  }, [user]);
 
   useEffect(() => {
     let active = true;
     void supabase.auth.getUser().then(({ data }) => {
-      if (active) setUser(data.user as AccountUser | null);
+      if (active) {
+        setUser(data.user as AccountUser | null);
+        setCheckingSession(false);
+      }
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user as AccountUser | null);
+      setCheckingSession(false);
     });
     return () => { active = false; subscription.unsubscribe(); };
-  }, []);
+  }, [supabase]);
+
+  useEffect(() => {
+    if (user?.app_metadata?.role === "admin") window.location.replace("/admin/catalogo");
+  }, [user]);
+
+  const loadDashboard = useCallback(async () => {
+    if (!user?.id || user.app_metadata?.role === "admin") return;
+    const [profileResult, orderResult, transactionResult, sessionResult, gameResult, settingsResult] = await Promise.all([
+      supabase.from("profiles").select("id,email,display_name,wallet_balance_cents,created_at").eq("id", user.id).maybeSingle(),
+      supabase.from("credit_orders").select("id,amount_cents,credits_cents,status,provider_payment_id,pix_br_code,pix_qr_base64,expires_at,paid_at,created_at").order("created_at", { ascending: false }).limit(20),
+      supabase.from("credit_transactions").select("id,transaction_type,amount_cents,balance_after_cents,description,created_at").order("created_at", { ascending: false }).limit(30),
+      supabase.from("game_sessions").select("id,status,requested_at,started_at,ended_at,queue_position,failure_reason,games(title)").order("requested_at", { ascending: false }).limit(20),
+      supabase.from("games").select("id,slug,title,description,genre,image_url,enabled").eq("published", true).order("sort_order", { ascending: true }),
+      supabase.from("platform_settings").select("hourly_rate_cents").eq("id", true).maybeSingle(),
+    ]);
+    if (profileResult.data) {
+      setProfile(profileResult.data as PlayerProfile);
+      setDisplayName(profileResult.data.display_name || "");
+    }
+    if (orderResult.data) {
+      const nextOrders = orderResult.data as CreditOrder[];
+      setOrders(nextOrders);
+      setPayment(current => current ? (nextOrders.find(order => order.id === current.id) || current) : (nextOrders.find(order => order.status === "pending" && order.pix_br_code) || null));
+    }
+    if (transactionResult.data) setTransactions(transactionResult.data as CreditTransaction[]);
+    if (sessionResult.data) setSessions(sessionResult.data as PlayerSession[]);
+    if (gameResult.data) setGames(gameResult.data as PlayerGame[]);
+    if (!settingsResult.error) setHourlyRateCents(settingsResult.data?.hourly_rate_cents ?? null);
+  }, [supabase, user]);
+
+  useEffect(() => {
+    if (!user || user.app_metadata?.role === "admin") return;
+    void loadDashboard();
+    const interval = window.setInterval(() => { void loadDashboard(); }, 8000);
+    return () => window.clearInterval(interval);
+  }, [user, loadDashboard]);
 
   async function sendCode(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setMessage("");
+    event.preventDefault(); setBusy(true); setMessage("");
     const normalizedEmail = email.trim().toLowerCase();
     const { error } = await supabase.auth.signInWithOtp({
       email: normalizedEmail,
-      options: {
-        shouldCreateUser: true,
-        data: displayName.trim() ? { display_name: displayName.trim() } : {},
-      },
+      options: { shouldCreateUser: true, data: displayName.trim() ? { display_name: displayName.trim() } : {} },
     });
     setBusy(false);
-    if (error) {
-      setMessage("Não foi possível enviar o código: " + error.message);
-      return;
-    }
+    if (error) { setMessage("Não foi possível enviar o código: " + error.message); return; }
     setCodeSent(true);
     setMessage("Se o endereço puder ser utilizado, enviaremos um código de 6 dígitos. Confira a caixa de entrada e o spam.");
   }
 
   async function verifyCode(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setMessage("");
-    const { data, error } = await supabase.auth.verifyOtp({
-      email: email.trim().toLowerCase(),
-      token: otp.trim(),
-      type: "email",
-    });
+    event.preventDefault(); setBusy(true); setMessage("");
+    const { data, error } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: otp.trim(), type: "email" });
     setBusy(false);
-    if (error) {
-      setMessage("Código inválido ou expirado. Solicite um novo código. " + error.message);
-      return;
-    }
-    setUser(data.user as AccountUser);
-    setOtp("");
+    if (error) { setMessage("Código inválido ou expirado. Solicite um novo código. " + error.message); return; }
+    setUser(data.user as AccountUser); setOtp("");
     setMessage("E-mail confirmado e acesso iniciado com sucesso.");
   }
 
@@ -77,24 +133,132 @@ export default function AccountPage() {
     const { error } = await supabase.auth.signOut();
     setBusy(false);
     if (error) { setMessage("Não foi possível sair: " + error.message); return; }
-    setUser(null);
-    setCodeSent(false);
-    setOtp("");
-    setMessage("Você saiu da sua conta.");
+    setUser(null); setProfile(null); setOrders([]); setTransactions([]); setSessions([]); setPayment(null);
+    setCodeSent(false); setOtp(""); setMessage("Você saiu da sua conta.");
+  }
+
+  async function buyCredits() {
+    setBusy(true); setMessage("");
+    try {
+      const response = await fetch("/api/credits/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amountCents: selectedAmount }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Não foi possível gerar o Pix.");
+      setPayment(result.order as CreditOrder);
+      setActiveTab("creditos");
+      setMessage("Pix gerado. Os créditos entram automaticamente após a confirmação do pagamento.");
+      await loadDashboard();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Falha ao iniciar a compra.");
+    } finally { setBusy(false); }
+  }
+
+  async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user) return;
+    setSavingProfile(true); setMessage("");
+    const cleanName = displayName.trim();
+    if (cleanName.length < 2 || cleanName.length > 60) {
+      setSavingProfile(false); setMessage("Informe um nome entre 2 e 60 caracteres."); return;
+    }
+    const { error } = await supabase.from("profiles").update({ display_name: cleanName, updated_at: new Date().toISOString() }).eq("id", user.id);
+    setSavingProfile(false);
+    if (error) { setMessage("Não foi possível salvar seu perfil: " + error.message); return; }
+    setProfile(current => current ? { ...current, display_name: cleanName } : current);
+    setMessage("Perfil atualizado com sucesso.");
+  }
+
+  async function copyPix() {
+    if (!payment?.pix_br_code) return;
+    try { await navigator.clipboard.writeText(payment.pix_br_code); setMessage("Código Pix copiado. Cole no aplicativo do seu banco."); }
+    catch { setMessage("Não foi possível copiar automaticamente. Selecione e copie o código Pix."); }
+  }
+
+  if (checkingSession) {
+    return <main className="admin-shell"><section className="admin-login account-panel"><span className="admin-eyebrow">SKY HUB • ÁREA DO JOGADOR</span><h1>Carregando sua conta...</h1></section></main>;
+  }
+
+  if (user?.app_metadata?.role === "admin") {
+    return <main className="admin-shell"><section className="admin-login account-panel"><span className="admin-eyebrow">SKY HUB • ADMINISTRAÇÃO</span><h1>Redirecionando para o painel...</h1></section></main>;
   }
 
   if (user) {
+    const balance = Number(profile?.wallet_balance_cents || 0);
+    const estimatedMinutes = hourlyRateCents && hourlyRateCents > 0 ? Math.floor(balance * 60 / hourlyRateCents) : null;
+    const activePayment = payment;
+    const paymentExpired = Boolean(activePayment?.expires_at && new Date(activePayment.expires_at).getTime() < Date.now() && activePayment.status === "pending");
     return (
-      <main className="admin-shell">
-        <a className="admin-back" href="/">← Voltar para a Sky Hub</a>
-        <section className="admin-login account-panel">
-          <span className="admin-eyebrow">SKY HUB • SUA CONTA</span>
-          <h1>Você está conectado.</h1>
-          <p>Conta autenticada com sucesso. {user.app_metadata?.role === "admin" ? "Redirecionando para o painel administrativo..." : "Use este acesso para acompanhar os próximos recursos da plataforma."}</p>
-          <div className="account-user"><span>E-MAIL DA CONTA</span><strong>{user.email}</strong></div>
-          {message && <p className="admin-message">{message}</p>}
-          <button type="button" onClick={() => void signOut()} disabled={busy}>{busy ? "Saindo..." : "Sair da conta"}</button>
+      <main className="player-shell">
+        <header className="player-topbar">
+          <a className="brand" href="/" aria-label="Sky Hub Games Cloud"><span className="brand-symbol"><span /></span><span className="brand-name">SKY HUB <b>GAMES CLOUD</b></span></a>
+          <div className="player-top-actions"><span className="player-account-email">{user.email}</span><button type="button" onClick={() => void signOut()} disabled={busy}>Sair</button></div>
+        </header>
+        <section className="player-welcome">
+          <div><span className="admin-eyebrow">CENTRAL DO JOGADOR</span><h1>Olá, <em>{profile?.display_name || displayName || "jogador"}</em>.</h1><p>Gerencie seus créditos, acompanhe suas compras e prepare sua próxima sessão.</p></div>
+          <div className="player-balance-card"><span>SALDO DISPONÍVEL</span><strong>{money(balance)}</strong><small>{estimatedMinutes === null ? "Valor por hora ainda não configurado" : `Estimativa de ${Math.floor(estimatedMinutes / 60)}h ${estimatedMinutes % 60}min de jogo`}</small><button type="button" onClick={() => setActiveTab("creditos")}>Adicionar créditos <b>↗</b></button></div>
         </section>
+        <nav className="player-tabs" aria-label="Navegação da conta">
+          {([["inicio","Visão geral"],["creditos","Comprar créditos"],["jogos","Meus jogos"],["historico","Histórico"],["perfil","Meu perfil"]] as const).map(([key,label]) => <button key={key} type="button" className={activeTab === key ? "active" : ""} onClick={() => { setActiveTab(key); setMessage(""); }}>{label}</button>)}
+        </nav>
+        {message && <p className="player-message" role="status">{message}</p>}
+
+        {activeTab === "inicio" && <section className="player-content">
+          <div className="player-summary-grid">
+            <article><span>MEU SALDO</span><strong>{money(balance)}</strong><small>Créditos disponíveis</small></article>
+            <article><span>COMPRAS APROVADAS</span><strong>{orders.filter(order => order.status === "paid").length}</strong><small>Pedidos confirmados</small></article>
+            <article><span>SESSÕES REGISTRADAS</span><strong>{sessions.length}</strong><small>Histórico de utilização</small></article>
+          </div>
+          <div className="player-section-heading"><div><span className="admin-eyebrow">CONTINUE DE ONDE PAROU</span><h2>Atividade recente</h2></div><button type="button" onClick={() => setActiveTab("historico")}>Ver histórico ↗</button></div>
+          {transactions.length ? <div className="player-list">{transactions.slice(0,4).map(item => <article key={item.id}><div><strong>{item.description}</strong><small>{dateTime(item.created_at)}</small></div><b className={item.amount_cents >= 0 ? "positive" : "negative"}>{item.amount_cents >= 0 ? "+" : "−"}{money(Math.abs(item.amount_cents))}</b></article>)}</div> : <div className="player-empty"><strong>Seu histórico começa aqui.</strong><span>Quando você comprar créditos ou utilizar uma sessão, as movimentações aparecerão nesta área.</span></div>}
+          <div className="player-section-heading"><div><span className="admin-eyebrow">VITRINE</span><h2>Jogos do catálogo</h2></div><button type="button" onClick={() => setActiveTab("jogos")}>Explorar ↗</button></div>
+          <div className="player-game-grid">{games.slice(0,3).map(game => <article key={game.id}>{game.image_url && <img src={game.image_url} alt={game.title} />}<div><strong>{game.title}</strong><small>{game.genre || "Cloud gaming"}</small><span>{game.enabled ? "Preparando streaming" : "Em breve"}</span></div></article>)}</div>
+        </section>}
+
+        {activeTab === "creditos" && <section className="player-content">
+          <div className="player-section-heading"><div><span className="admin-eyebrow">CARTEIRA DIGITAL</span><h2>Adicionar créditos</h2><p>Escolha um pacote. O pagamento é feito via Pix pela AbacatePay e o saldo é liberado automaticamente após a confirmação segura.</p></div></div>
+          <div className="credit-package-grid">{CREDIT_PACKAGES.map(pack => <button type="button" key={pack.amount} className={selectedAmount === pack.amount ? "selected" : ""} onClick={() => setSelectedAmount(pack.amount)}><span>{pack.name}</span><strong>{pack.label}</strong><small>{pack.detail}</small><i>{pack.amount === 5000 ? "POPULAR" : pack.amount === 10000 ? "MAIS TEMPO" : "CRÉDITOS"}</i></button>)}</div>
+          <div className="credit-purchase-footer"><div><span>VOCÊ RECEBE</span><strong>{money(selectedAmount)} em créditos</strong><small>1 crédito equivale a R$ 1,00 de saldo na carteira.</small></div><button type="button" className="player-primary-button" onClick={() => void buyCredits()} disabled={busy}>{busy ? "Gerando Pix..." : "Gerar Pix e comprar"}</button></div>
+          {activePayment && <div className="player-payment-card">
+            <div className="player-section-heading"><div><span className="admin-eyebrow">PEDIDO {activePayment.id.slice(0,8).toUpperCase()}</span><h2>{activePayment.status === "paid" ? "Pagamento confirmado" : paymentExpired ? "Pix expirado" : "Pague com Pix"}</h2></div><span className={activePayment.status === "paid" ? "payment-status paid" : paymentExpired ? "payment-status expired" : "payment-status pending"}>{activePayment.status === "paid" ? "PAGO" : paymentExpired ? "EXPIRADO" : "AGUARDANDO PAGAMENTO"}</span></div>
+            {activePayment.status === "paid" ? <div className="player-payment-success"><strong>Créditos adicionados à sua carteira!</strong><span>{money(activePayment.credits_cents)} foram liberados.</span></div> : paymentExpired ? <p>Este código Pix expirou. Gere uma nova cobrança para continuar.</p> : <div className="player-pix-layout">
+              {activePayment.pix_qr_base64 && <img className="player-pix-qr" src={activePayment.pix_qr_base64} alt="QR Code Pix para pagamento" />}
+              <div><strong>{money(activePayment.amount_cents)}</strong><p>Escaneie o QR Code com o aplicativo do seu banco ou copie o código Pix.</p><textarea readOnly value={activePayment.pix_br_code || ""} aria-label="Pix copia e cola" /><button type="button" className="player-primary-button" onClick={() => void copyPix()}>Copiar Pix copia e cola</button><small>Após pagar, mantenha esta tela aberta. A confirmação atualiza automaticamente.</small></div>
+            </div>}
+          </div>}
+          <div className="player-payment-note"><strong>Pagamento protegido</strong><span>O saldo só é creditado depois que o servidor valida a assinatura do webhook da AbacatePay e confere o valor e o pedido. A tela de retorno nunca libera créditos por conta própria.</span></div>
+          <div className="player-section-heading"><div><span className="admin-eyebrow">PEDIDOS</span><h2>Minhas compras</h2></div></div>
+          <div className="player-list">{orders.length ? orders.slice(0,8).map(order => <article key={order.id}><div><strong>Compra de créditos • {money(order.amount_cents)}</strong><small>{dateTime(order.created_at)}</small></div><b className={order.status === "paid" ? "positive" : "muted"}>{order.status === "paid" ? "Pago" : order.status === "expired" ? "Expirado" : order.status === "failed" ? "Falhou" : "Pendente"}</b></article>) : <div className="player-empty"><span>Você ainda não possui compras.</span></div>}</div>
+        </section>}
+
+        {activeTab === "jogos" && <section className="player-content">
+          <div className="player-section-heading"><div><span className="admin-eyebrow">CATÁLOGO SKY HUB</span><h2>Jogos disponíveis na plataforma</h2><p>Explore os títulos publicados. A abertura das sessões será ativada quando a infraestrutura de streaming estiver conectada e validada.</p></div></div>
+          <div className="player-full-game-grid">{games.map(game => <article key={game.id}>{game.image_url ? <img src={game.image_url} alt={game.title} /> : <div className="player-game-placeholder">SKY HUB</div>}<div><span>{game.genre || "CLOUD GAMING"}</span><strong>{game.title}</strong><small>{game.description || "Prepare-se para jogar nas nuvens."}</small><b>{game.enabled ? "STREAMING EM PREPARAÇÃO" : "EM BREVE"}</b></div></article>)}</div>
+          {!games.length && <div className="player-empty">Nenhum jogo publicado no momento.</div>}
+        </section>}
+
+        {activeTab === "historico" && <section className="player-content">
+          <div className="player-section-heading"><div><span className="admin-eyebrow">TRANSPARÊNCIA</span><h2>Histórico da conta</h2><p>Consulte compras, créditos e sessões registradas.</p></div></div>
+          <h3 className="player-subheading">Movimentações de créditos</h3>
+          <div className="player-list">{transactions.length ? transactions.map(item => <article key={item.id}><div><strong>{item.description}</strong><small>{dateTime(item.created_at)} • Saldo após movimento: {money(item.balance_after_cents)}</small></div><b className={item.amount_cents >= 0 ? "positive" : "negative"}>{item.amount_cents >= 0 ? "+" : "−"}{money(Math.abs(item.amount_cents))}</b></article>) : <div className="player-empty">Nenhuma movimentação registrada.</div>}</div>
+          <h3 className="player-subheading">Sessões de jogo</h3>
+          <div className="player-list">{sessions.length ? sessions.map(session => <article key={session.id}><div><strong>{sessionGameTitle(session)}</strong><small>{dateTime(session.requested_at)}{session.started_at ? " • Início: " + dateTime(session.started_at) : ""}</small></div><b className="muted">{session.status === "completed" ? "Concluída" : session.status === "active" ? "Em andamento" : session.status === "queued" ? "Na fila" : session.status === "failed" ? "Falhou" : session.status}</b></article>) : <div className="player-empty">Suas sessões aparecerão aqui depois que o serviço de streaming for ativado.</div>}</div>
+          <h3 className="player-subheading">Pedidos de compra</h3>
+          <div className="player-list">{orders.length ? orders.map(order => <article key={order.id}><div><strong>{money(order.amount_cents)} em créditos</strong><small>{dateTime(order.created_at)} • {order.id.slice(0,8)}</small></div><b className={order.status === "paid" ? "positive" : "muted"}>{order.status === "paid" ? "Pago" : order.status === "expired" ? "Expirado" : order.status === "failed" ? "Falhou" : "Pendente"}</b></article>) : <div className="player-empty">Nenhum pedido registrado.</div>}</div>
+        </section>}
+
+        {activeTab === "perfil" && <section className="player-content player-profile-panel">
+          <div className="player-section-heading"><div><span className="admin-eyebrow">DADOS DA CONTA</span><h2>Meu perfil</h2><p>Atualize seu nome de exibição. Seu e-mail é usado para entrar com o código de segurança.</p></div></div>
+          <form className="player-profile-form" onSubmit={saveProfile}>
+            <label>Nome de exibição<input type="text" minLength={2} maxLength={60} required value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="Seu nome" /></label>
+            <label>E-mail da conta<input type="email" value={user.email || ""} readOnly /></label>
+            <label>Conta criada<input type="text" value={profile?.created_at ? new Date(profile.created_at).toLocaleDateString("pt-BR") : "—"} readOnly /></label>
+            <button className="player-primary-button" type="submit" disabled={savingProfile}>{savingProfile ? "Salvando..." : "Salvar perfil"}</button>
+          </form>
+        </section>}
+        <footer className="player-footer"><a href="/">← Voltar para a loja</a><span>SKY HUB GAMES CLOUD • SUA CONTA, SEU JOGO.</span></footer>
       </main>
     );
   }
@@ -108,19 +272,13 @@ export default function AccountPage() {
         <p>{codeSent ? "Enviamos um código de segurança para seu endereço. Digite os 6 números abaixo para confirmar o e-mail e acessar sua conta." : "Informe seu e-mail. Se já tiver uma conta, você entra; se for seu primeiro acesso, a conta será criada automaticamente. Não precisa criar nem lembrar senha."}</p>
         {!codeSent ? (
           <form onSubmit={sendCode} className="admin-form">
-            <label>Nome (opcional)
-              <input type="text" autoComplete="name" value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Como podemos chamar você?" />
-            </label>
-            <label>E-mail
-              <input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="voce@exemplo.com" />
-            </label>
+            <label>Nome (opcional)<input type="text" autoComplete="name" value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="Como podemos chamar você?" /></label>
+            <label>E-mail<input type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="voce@exemplo.com" /></label>
             <button type="submit" disabled={busy}>{busy ? "Enviando código..." : "Enviar código de acesso"}</button>
           </form>
         ) : (
           <form onSubmit={verifyCode} className="admin-form">
-            <label>Código de 6 dígitos
-              <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} minLength={6} pattern="[0-9]{6}" required value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000" />
-            </label>
+            <label>Código de 6 dígitos<input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} minLength={6} pattern="[0-9]{6}" required value={otp} onChange={event => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000" /></label>
             <button type="submit" disabled={busy || otp.length !== 6}>{busy ? "Validando..." : "Confirmar e entrar"}</button>
             <button type="button" className="admin-secondary account-switch" disabled={busy} onClick={() => { setCodeSent(false); setOtp(""); setMessage(""); }}>Usar outro e-mail / reenviar</button>
           </form>
