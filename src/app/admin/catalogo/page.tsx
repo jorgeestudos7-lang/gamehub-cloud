@@ -17,7 +17,7 @@ const emptyDraft: Draft = {
   image_alt: "", image_source_url: "", image_credit: "", enabled: false, published: false, sort_order: 100,
 };
 function slugify(value: string) {
-  return value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 export default function CatalogAdminPage() {
@@ -156,7 +156,7 @@ export default function CatalogAdminPage() {
           </form>
         ) : (
           <form onSubmit={verifyCode} className="admin-form">
-            <label>Código recebido por e-mail<input inputMode="numeric" autoComplete="one-time-code" maxLength={8} required value={otp} onChange={e => setOtp(e.target.value.replace(/\\D/g, ""))} placeholder="Digite o código" /></label>
+            <label>Código recebido por e-mail<input inputMode="numeric" autoComplete="one-time-code" maxLength={8} required value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="Digite o código" /></label>
             <button type="submit" disabled={busy || otp.trim().length < 6}>{busy ? "Validando..." : "Confirmar e entrar"}</button>
             <button type="button" className="admin-secondary" disabled={busy} onClick={() => { setCodeSent(false); setOtp(""); setMessage(""); }}>Usar outro e-mail / reenviar</button>
           </form>
