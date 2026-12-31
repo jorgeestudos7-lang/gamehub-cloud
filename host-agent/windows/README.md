@@ -30,7 +30,7 @@ Host de streaming WebRTC para Windows 10 x64. O computador executa o jogo localm
    - URL: `https://gamehub-cloud.vercel.app`
    - ID do host
    - Token de pareamento
-4. Cadastre jogos em \`C:\ProgramData\SkyHub\HostAgent\games.json\`. Use \`games.example.json\` como modelo. Durante a configuração você escolhe a raiz permitida: o padrão é \`C:\SkyHub\Games\`, mas pode informar a pasta \`steamapps\common\` para aproveitar jogos já instalados na Steam. Cada executável e diretório de trabalho precisa ficar dentro da raiz escolhida; habilite apenas jogos instalados e licenciados.
+4. Cadastre jogos em C:\ProgramData\SkyHub\HostAgent\games.json. Use games.example.json como modelo. Durante a configuração você escolhe a raiz permitida: o padrão é C:\SkyHub\Games, mas pode informar a pasta steamapps\common para aproveitar jogos já instalados na Steam. Cada executável e diretório de trabalho precisa ficar dentro da raiz escolhida; habilite apenas jogos instalados e licenciados.
 5. Entre no Windows com o usuário que executará os jogos e inicie **Sky Hub Stream Host** pela Área de Trabalho. Mantenha a janela aberta durante as sessões.
 
 As credenciais do host ficam em `%LOCALAPPDATA%\SkyHub\HostAgent\stream-agent.json`, protegidas pelas permissões da conta Windows. Não compartilhe esse arquivo nem o token.
