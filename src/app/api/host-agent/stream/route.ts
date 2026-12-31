@@ -28,6 +28,12 @@ export async function POST(request:Request){
  const {data:session,error}=await a.supabase.from("game_sessions").select("id,status,host_id").eq("id",id).eq("host_id",a.hostId).maybeSingle();
  if(error||!session||!["provisioning","active"].includes(session.status))return NextResponse.json({error:"session_not_available"},{status:404});
  let body:{type?:unknown;sdp?:unknown};try{body=await request.json()}catch{return NextResponse.json({error:"invalid_json"},{status:400})}
+ if(body.type==="failed"){
+  const reason=typeof body.error==="string"?body.error.slice(0,240):"Falha no streaming do host.";
+  const {error:failError}=await a.supabase.from("game_sessions").update({status:"failed",ended_at:new Date().toISOString(),failure_reason:reason}).eq("id",id).eq("host_id",a.hostId).in("status",["provisioning","active"]);
+  if(failError)return NextResponse.json({error:"session_fail_update_failed"},{status:500});
+  return NextResponse.json({ok:true});
+ }
  if(body.type!=="answer"||typeof body.sdp!=="string"||body.sdp.length<1||body.sdp.length>250000)return NextResponse.json({error:"invalid_answer"},{status:400});
  const {error:writeError}=await a.supabase.from("game_session_signals").upsert({session_id:id,sender:"host",signal_type:"answer",sdp:body.sdp,created_at:new Date().toISOString()},{onConflict:"session_id,sender"});
  if(writeError)return NextResponse.json({error:"signal_write_failed"},{status:500});
