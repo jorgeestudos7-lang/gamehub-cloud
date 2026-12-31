@@ -138,7 +138,6 @@ class Manager(tk.Tk):
         p=filedialog.askdirectory(initialdir=self.rootdir.get() or None)
         if p:
             self.workdir.set(p)
-            if not self.exe.get(): self.exe.set(str(Path(p)))
             if not self.gid.get(): self.gid.set(Path(p).name.lower().replace(" ","-"))
             if not self.gtitle.get(): self.gtitle.set(Path(p).name)
     def choose_image(self):
