@@ -206,7 +206,7 @@ class Manager(QMainWindow):
         agent_config={"games_root":self.root.text().strip() or "/srv/skyhub/games","registry":"/etc/skyhub/games.json","cloud_url":self.cloud_url.text().strip().rstrip("/"),"host_id":host_id,"host_token":token}
         if host_id and not agent_config["cloud_url"].startswith("https://"):
             QMessageBox.warning(self,"URL inválida","A URL da Vercel deve usar HTTPS."); return
-        config_path.write_text(json.dumps(agent_config,indent=2)+"\\n",encoding="utf-8"); os.chmod(config_path,0o600)
+        config_path.write_text(json.dumps(agent_config,indent=2)+"\n",encoding="utf-8"); os.chmod(config_path,0o600)
         self.agent_token.clear()
         self.store.log("Configurações locais atualizadas; arquivo de pareamento protegido em "+str(config_path)); self.refresh_audit()
         QMessageBox.information(self,"Salvo","Configurações gravadas. O token foi armazenado em arquivo local protegido. Reinicie a comunicação para aplicar o pareamento.")
