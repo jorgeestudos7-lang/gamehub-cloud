@@ -36,7 +36,7 @@ Source: "{#SourceDir}README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Sky Hub Host Agent - Instrucoes"; Filename: "{app}\README.md"
-Name: "{autodesktop}\Sky Hub Host Agent"; Filename: "{cmd}"; Parameters: "/c powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""%ProgramData%\SkyHub\HostAgent\skyhub-agent.ps1"" list"; WorkingDir: "{app}"; IconFilename: "{sys}\shell32.dll"; IconIndex: 25
+
 
 [Run]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install-windows.ps1"" -AllowUnsupportedWindows10"; StatusMsg: "Instalando o agente local Sky Hub..."; Flags: runhidden waituntilterminated; RunOnceId: "SkyHubHostInstall"
@@ -52,12 +52,6 @@ begin
   if not IsWin64 then
   begin
     MsgBox('O Sky Hub Host exige Windows de 64 bits.', mbError, MB_OK);
-    Result := False;
-    exit;
-  end;
-  if (GetWindowsVersion < 100000000) then
-  begin
-    MsgBox('Este instalador exige Windows 10.', mbError, MB_OK);
     Result := False;
     exit;
   end;
