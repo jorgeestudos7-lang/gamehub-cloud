@@ -15,8 +15,9 @@ function isValidCpf(value: string) {
   const check = (length: number) => {
     let sum = 0;
     for (let i = 0; i < length; i++) sum += digits[i] * (length + 1 - i);
-    const remainder = (sum * 10) % 11;
-    return (remainder === 10 ? 0 : remainder) === digits[length];
+    const remainder = sum % 11;
+    const expectedDigit = remainder < 2 ? 0 : 11 - remainder;
+    return expectedDigit === digits[length];
   };
   return check(9) && check(10);
 }
