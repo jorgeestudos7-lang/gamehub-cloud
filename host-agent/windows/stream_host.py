@@ -1,0 +1,215 @@
+from __future__ import annotations
+import argparse, asyncio, ctypes, json, os, subprocess, sys, time, urllib.request, urllib.error
+from pathlib import Path
+
+import av
+import mss
+import numpy as np
+import soundcard as sc
+from PIL import Image
+from aiortc import RTCPeerConnection, RTCSessionDescription, VideoStreamTrack, AudioStreamTrack
+
+ROOT = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "SkyHub" / "HostAgent"
+CONFIG = ROOT / "stream-agent.json"
+GAMES = ROOT / "games.json"
+VK = {"SPACE":0x20,"ENTER":0x0D,"ESC":0x1B,"TAB":0x09,"SHIFT":0x10,"CTRL":0x11,"ALT":0x12,
+      "UP":0x26,"DOWN":0x28,"LEFT":0x25,"RIGHT":0x27,"BACKSPACE":0x08}
+for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ": VK[c] = ord(c)
+for c in "0123456789": VK[c] = ord(c)
+for i in range(1,13): VK[f"F{i}"] = 0x70+i-1
+KEYEVENTF_KEYUP=0x0002
+MOUSEEVENTF_LEFTDOWN=0x0002; MOUSEEVENTF_LEFTUP=0x0004
+MOUSEEVENTF_RIGHTDOWN=0x0008; MOUSEEVENTF_RIGHTUP=0x0010
+MOUSEEVENTF_MIDDLEDOWN=0x0020; MOUSEEVENTF_MIDDLEUP=0x0040
+
+def load_json(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+def request(url, token, method="GET", payload=None):
+    data = None if payload is None else json.dumps(payload).encode()
+    headers={"Authorization":"Bearer "+token,"Accept":"application/json"}
+    if data is not None: headers["Content-Type"]="application/json"
+    req=urllib.request.Request(url,data=data,headers=headers,method=method)
+    with urllib.request.urlopen(req,timeout=20) as res:
+        raw=res.read()
+        return json.loads(raw) if raw else {}
+
+class ScreenTrack(VideoStreamTrack):
+    def __init__(self):
+        super().__init__()
+        self.capture=mss.mss()
+        self.monitor=self.capture.monitors[1]
+        self.width=int(self.monitor["width"]); self.height=int(self.monitor["height"])
+    async def recv(self):
+        pts, time_base = await self.next_timestamp()
+        shot=self.capture.grab(self.monitor)
+        frame=Image.frombytes("RGB",shot.size,shot.rgb).resize((1280,720),Image.Resampling.BILINEAR)
+        video=av.VideoFrame.from_ndarray(np.asarray(frame),format="rgb24")
+        video.pts=pts; video.time_base=time_base
+        return video
+    def stop(self):
+        try: self.capture.close()
+        except Exception: pass
+        super().stop()
+
+class DesktopAudioTrack(AudioStreamTrack):
+    def __init__(self):
+        super().__init__()
+        self.recorder=None
+        self.open_error=None
+        try:
+            speaker=sc.default_speaker()
+            microphone=sc.get_microphone(id=speaker.name,include_loopback=True)
+            self.recorder=microphone.recorder(samplerate=48000,channels=2,blocksize=960)
+            self.recorder.__enter__()
+        except Exception as exc:
+            self.open_error=str(exc)
+    async def recv(self):
+        pts,time_base=await self.next_timestamp()
+        await asyncio.sleep(0.02)
+        if self.recorder:
+            try: data=self.recorder.record(numframes=960)
+            except Exception: data=np.zeros((960,2),dtype=np.float32)
+        else: data=np.zeros((960,2),dtype=np.float32)
+        pcm=np.clip(data,-1,1)
+        pcm=(pcm*32767).astype(np.int16).T.copy()
+        frame=av.AudioFrame.from_ndarray(pcm,format="s16",layout="stereo")
+        frame.sample_rate=48000; frame.pts=pts; frame.time_base=time_base
+        return frame
+    def stop(self):
+        try:
+            if self.recorder: self.recorder.__exit__(None,None,None)
+        except Exception: pass
+        super().stop()
+
+def apply_input(channel, payload, screen):
+    kind=payload.get("type")
+    user32=ctypes.windll.user32
+    if kind in ("keydown","keyup"):
+        key=str(payload.get("key","")).upper()
+        code=VK.get(key)
+        if code is None: return
+        user32.keybd_event(code,0,0 if kind=="keydown" else KEYEVENTF_KEYUP,0)
+    elif kind=="pointer":
+        x=max(0.0,min(1.0,float(payload.get("x",0))))
+        y=max(0.0,min(1.0,float(payload.get("y",0))))
+        user32.SetCursorPos(int(x*(screen.width-1)),int(y*(screen.height-1)))
+    elif kind=="click":
+        button=str(payload.get("button","left"))
+        flags={"left":(MOUSEEVENTF_LEFTDOWN,MOUSEEVENTF_LEFTUP),
+               "right":(MOUSEEVENTF_RIGHTDOWN,MOUSEEVENTF_RIGHTUP),
+               "middle":(MOUSEEVENTF_MIDDLEDOWN,MOUSEEVENTF_MIDDLEUP)}.get(button)
+        if flags:
+            user32.mouse_event(flags[0],0,0,0,0); user32.mouse_event(flags[1],0,0,0,0)
+
+async def wait_ice_complete(pc):
+    deadline=time.monotonic()+20
+    while pc.iceGatheringState!="complete" and time.monotonic()<deadline:
+        await asyncio.sleep(.1)
+    if pc.iceGatheringState!="complete": raise TimeoutError("ICE gathering timed out")
+
+async def stream_session(config, session_id, game_id):
+    profiles=load_json(GAMES).get("games",{})
+    profile=profiles.get(game_id)
+    if not isinstance(profile,dict) or profile.get("enabled") is not True:
+        raise RuntimeError("Jogo não está habilitado na lista local.")
+    root=Path(config.get("games_root",r"C:\SkyHub\Games")).resolve()
+    exe=Path(str(profile.get("executable",""))).resolve()
+    work=Path(str(profile.get("working_directory") or exe.parent)).resolve()
+    if not exe.is_file() or not work.is_dir() or (root not in exe.parents and exe != root) or (root not in work.parents and work != root):
+        raise RuntimeError("Caminhos do jogo inválidos ou fora da pasta permitida.")
+    args=profile.get("args",[])
+    if not isinstance(args,list) or not all(isinstance(x,str) for x in args):
+        raise RuntimeError("Argumentos locais inválidos.")
+    process=subprocess.Popen([str(exe),*args],cwd=str(work),shell=False)
+    pc=RTCPeerConnection()
+    screen=ScreenTrack(); audio=DesktopAudioTrack()
+    pc.addTrack(screen); pc.addTrack(audio)
+    @pc.on("datachannel")
+    def on_datachannel(channel):
+        @channel.on("message")
+        def on_message(message):
+            if not isinstance(message,str) or len(message)>2048: return
+            try:
+                payload=json.loads(message)
+                if isinstance(payload,dict): apply_input(channel,payload,screen)
+            except Exception: pass
+    try:
+        deadline=time.monotonic()+180
+        offer=None
+        while time.monotonic()<deadline:
+            result=request(config["cloud_url"].rstrip("/")+"/api/host-agent/stream?session_id="+session_id,config["host_token"])
+            if result.get("offer"):
+                offer=result["offer"]; break
+            await asyncio.sleep(1)
+        if not offer: raise TimeoutError("O jogador não iniciou o player WebRTC.")
+        await pc.setRemoteDescription(RTCSessionDescription(sdp=offer["sdp"],type="offer"))
+        answer=await pc.createAnswer()
+        await pc.setLocalDescription(answer)
+        await wait_ice_complete(pc)
+        request(config["cloud_url"].rstrip("/")+"/api/host-agent/stream?session_id="+session_id,config["host_token"],"POST",{"type":"answer","sdp":pc.localDescription.sdp})
+        print(f"Streaming ativo: sessão {session_id} / jogo {game_id}",flush=True)
+        while pc.connectionState not in ("failed","closed") and process.poll() is None:
+            await asyncio.sleep(1)
+    finally:
+        await pc.close()
+        screen.stop(); audio.stop()
+        if process.poll() is None:
+            subprocess.run(["taskkill.exe","/PID",str(process.pid),"/T","/F"],capture_output=True,timeout=15)
+        try: request(config["cloud_url"].rstrip("/")+"/api/host-agent/stream?session_id="+session_id,config["host_token"],"DELETE")
+        except Exception: pass
+
+async def main_loop():
+    config=load_json(CONFIG)
+    for key in ("cloud_url","host_id","host_token"):
+        if not config.get(key): raise RuntimeError("Configuração ausente: "+key)
+    base=config["cloud_url"].rstrip("/")+"/api/host-agent"
+    running={}
+    while True:
+        try:
+            request(base,config["host_token"],"POST",{"action":"heartbeat"})
+            result=request(base,config["host_token"])
+            for command in result.get("commands",[]):
+                command_id=command.get("id")
+                cmd=command.get("command")
+                payload=command.get("payload") or {}
+                status="failed"; message="unsupported_command"
+                if cmd=="start_stream":
+                    sid=str(payload.get("session_id","")); gid=str(payload.get("game_id",""))
+                    if sid and gid and sid not in running:
+                        task=asyncio.create_task(stream_session(config,sid,gid))
+                        running[sid]=task
+                        try:
+                            await asyncio.sleep(.5)
+                            status="completed"; message="stream_started"
+                        except Exception as exc:
+                            status="failed"; message=str(exc)[:400]
+                elif cmd=="stop_session":
+                    sid=str(payload.get("session_id",""))
+                    task=running.get(sid)
+                    if task:
+                        task.cancel()
+                        try: await task
+                        except BaseException: pass
+                        running.pop(sid,None)
+                    status="completed"; message="session_stopped"
+                elif cmd=="ping":
+                    status="completed"; message="pong"
+                request(base,config["host_token"],"POST",{"action":"ack","status":status,"result":message},)
+                # Command acknowledgement is associated through a dedicated endpoint header.
+                if command_id:
+                    req=urllib.request.Request(base,data=json.dumps({"action":"ack","status":status,"result":message}).encode(),
+                      headers={"Authorization":"Bearer "+config["host_token"],"Content-Type":"application/json","X-Command-Id":command_id},method="POST")
+                    with urllib.request.urlopen(req,timeout=15) as response: response.read()
+            await asyncio.sleep(max(3,min(15,int(result.get("poll_after_seconds",5)))))
+        except asyncio.CancelledError: raise
+        except Exception as exc:
+            print("Conexão Sky Hub indisponível: "+str(exc)[:300],flush=True)
+            await asyncio.sleep(10)
+
+def main():
+    if not CONFIG.exists():
+        print(f"Configure primeiro: {CONFIG}",file=sys.stderr); return 2
+    asyncio.run(main_loop())
+
+if __name__=="__main__": main()
