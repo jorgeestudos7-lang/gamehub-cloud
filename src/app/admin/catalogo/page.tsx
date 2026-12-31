@@ -284,20 +284,31 @@ export default function CatalogAdminPage() {
         </form>
       </section>}
       {activeTab === "pagamentos" && <section className="admin-single-panel">
-        <span className="admin-eyebrow">PROVEDOR DE PAGAMENTO</span><h2>AbacatePay • Pix</h2>
-        <div className="admin-integration-status"><span className="status-indicator" /> Integração Pix implementada • aguardando ativação operacional</div>
-        <p>O fluxo de pagamento já está desenvolvido no servidor e conectado à carteira de créditos. Esta tela não é mais apenas uma reserva visual: falta concluir a configuração da conta AbacatePay e validar uma compra de teste de ponta a ponta.</p>
+        <span className="admin-eyebrow">PROVEDOR DE PAGAMENTO</span><h2>RivooPay • Pix</h2>
+        <div className="admin-integration-status"><span className="status-indicator" /> Integração de cobrança e webhook implementada • aguardando credenciais e teste real</div>
+        <p>A criação de cobranças Pix e o recebimento de confirmações estão preparados para a API RivooPay. A chave da API e o segredo do webhook são mantidos somente no ambiente privado da Vercel; não os informe nesta tela nem os compartilhe no chat.</p>
         <div className="admin-integration-grid">
-          <article><span>01 / CRIAÇÃO DO PIX</span><strong>Endpoint de cobrança implementado</strong><p>O servidor cria pedidos para os pacotes de créditos, solicita o Pix à API v2 e devolve QR Code e código copia e cola ao jogador.</p></article>
-          <article><span>02 / CONFIRMAÇÃO</span><strong>Webhook com validação de segurança</strong><p>O endpoint valida o segredo e a assinatura HMAC do evento. Só uma confirmação válida e com valor correspondente pode aprovar o pedido.</p></article>
-          <article><span>03 / CARTEIRA</span><strong>Crédito automático e histórico</strong><p>Após a confirmação, o banco atualiza a carteira e registra a transação com proteção contra eventos e pagamentos duplicados.</p></article>
+          <article><span>01 / CRIAÇÃO DO PIX</span><strong>Endpoint RivooPay implementado</strong><p>O servidor cria cobranças Pix em centavos, envia um identificador único do pedido e usa chave de idempotência para evitar cobranças duplicadas.</p></article>
+          <article><span>02 / CONFIRMAÇÃO</span><strong>Webhook com HMAC-SHA256</strong><p>O endpoint confere a assinatura do corpo original, verifica o evento charge.paid e rejeita pagamentos em modo de teste.</p></article>
+          <article><span>03 / CARTEIRA</span><strong>Crédito automático protegido</strong><p>O banco confere o pedido, o identificador externo e o valor, e registra a transação com proteção contra eventos repetidos.</p></article>
         </div>
         <div className="admin-integration-grid">
-          <article><span>CONFIGURAÇÃO PENDENTE</span><strong>Chave API da AbacatePay</strong><p>Conferir se a variável privada <code>ABACATEPAY_API_KEY</code> na Vercel Production contém uma chave válida do Modo Teste, com permissão para criar cobranças transparentes.</p></article>
-          <article><span>CONFIGURAÇÃO PENDENTE</span><strong>Webhook de pagamento</strong><p>Cadastrar na AbacatePay o endereço <code>/api/webhooks/abacatepay</code> do domínio da Sky Hub e o evento <code>transparent.completed</code>, usando o segredo configurado no servidor.</p></article>
-          <article><span>VALIDAÇÃO FINAL</span><strong>Compra de teste ponta a ponta</strong><p>Gerar um Pix de teste, simular o pagamento no ambiente de desenvolvimento e conferir a aprovação do pedido, o saldo e o extrato do jogador.</p></article>
+          <article><span>CONFIGURAÇÃO PENDENTE</span><strong>RIVOOPAY_API_KEY</strong><p>Adicionar a chave de API da RivooPay como variável privada no ambiente Production da Vercel. A conta RivooPay precisa estar habilitada para criar cobranças.</p></article>
+          <article><span>CONFIGURAÇÃO PENDENTE</span><strong>RIVOOPAY_WEBHOOK_SECRET</strong><p>Cadastrar na RivooPay o endereço <code>/api/webhooks/rivoopay</code> e os eventos <code>charge.processing</code> e <code>charge.paid</code>. Salvar o segredo retornado como variável privada na Vercel.</p></article>
+          <article><span>PREPARAÇÃO DO BANCO</span><strong>Provisionar segredo no Supabase</strong><p>Depois de adicionar o segredo do webhook na Vercel e publicar esta versão, entre como administrador e use o botão abaixo para armazenar apenas o hash no banco.</p></article>
         </div>
-        <p className="admin-hint">Importante: o saldo do jogador só é liberado depois da confirmação validada pelo webhook. A integração ainda não deve ser considerada pronta para receber pagamentos reais até a conclusão do teste.</p>
+        <button type="button" disabled={busy} onClick={async () => {
+          setBusy(true); setMessage("");
+          try {
+            const response = await fetch("/api/admin/rivoopay/configure-webhook", { method: "POST" });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || "Falha ao configurar webhook.");
+            setMessage("Segredo do webhook configurado no Supabase com sucesso.");
+          } catch (error) {
+            setMessage(error instanceof Error ? error.message : "Não foi possível configurar o webhook.");
+          } finally { setBusy(false); }
+        }}>{busy ? "Configurando..." : "Configurar segredo do webhook no banco"}</button>
+        <p className="admin-hint">O botão acima só funciona depois que RIVOOPAY_WEBHOOK_SECRET estiver configurado na Vercel Production. O segredo não é exibido nem enviado ao navegador. Pagamentos reais ainda precisam de uma validação ponta a ponta antes da ativação comercial.</p>
       </section>}
       {message && <p className="admin-message admin-global-message">{message}</p>}
       <footer className="admin-footnote">Acesso protegido por Supabase Auth + app_metadata.role = admin + políticas RLS no banco.</footer>
