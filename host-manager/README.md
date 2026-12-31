@@ -13,7 +13,9 @@ linha de comando no uso cotidiano. A interface é construída com PySide6.
 - Exportação do registro local para `games.json`.
 - Consulta de sessões no Supabase, quando autenticado e autorizado pelas políticas RLS.
 - Histórico local de atividades.
-- Controles do serviço systemd do usuário para iniciar/parar o serviço de comunicação.
+- Controles do serviço systemd do usuário para iniciar/parar o agente de comunicação.
+- Pareamento do host com token individual, salvo em arquivo local com permissão 600.
+- Indicador de heartbeat remoto consultado no Supabase.
 
 ## Instalação no CachyOS
 
@@ -61,6 +63,17 @@ Na aba **Configurações**:
 5. Clique em **Salvar configurações**.
 6. Entre com o e-mail e senha de uma conta com `app_metadata.role=admin`.
 
+### 5. Parear com a Vercel
+
+1. Abra https://gamehub-cloud.vercel.app/admin/launcher com sua conta administradora.
+2. Na seção **Registrar host CachyOS**, informe um nome e clique em **Cadastrar e gerar token**.
+3. Copie o ID do host e o token exibido. O token aparece uma única vez.
+4. No Host Manager, abra **Configurações**, informe a URL https://gamehub-cloud.vercel.app, o ID e o token.
+5. Salve e abra a aba **Comunicação**.
+6. Clique em **Iniciar comunicação**. O daemon fará heartbeat HTTPS e consultará a fila de comandos a cada poucos segundos.
+
+O token fica em ~/.config/skyhub/agent.json, com permissão 0600; não é gravado no SQLite. A variável SUPABASE_SERVICE_ROLE_KEY deve permanecer exclusivamente nas variáveis privadas da Vercel Production. Nunca a copie para o CachyOS.
+
 A senha não é armazenada. O token de renovação, quando suportado pelo chaveiro
 desktop, fica no Secret Service/KWallet; o SQLite guarda configurações não
 secretas e histórico local.
@@ -75,22 +88,28 @@ secretas e histórico local.
 Faça backup de `~/.local/share/skyhub-manager` para preservar configurações
 e cadastros locais. Não compartilhe o banco sem revisar seu conteúdo.
 
-## Limitações desta entrega
+## Comunicação remota e limites atuais
 
-Esta versão entrega a interface administrativa local e a base de gerenciamento.
-O daemon remoto que estabelece conexão segura de saída com a Vercel ainda não
-está implementado. O indicador atual informa o estado do serviço systemd local,
-não confirma conectividade com a nuvem. Os botões de comunicação só funcionarão
-depois que o daemon real e a unidade `skyhub-communication.service` forem
-instalados.
+O daemon skyhub-communication.py faz conexão de saída HTTPS com a Vercel,
+autentica o host com token individual, envia heartbeat e consulta comandos
+autorizados. Não abre porta de entrada no CachyOS. O painel web consegue
+solicitar encerramento de sessão e colocar o comando na fila do host.
 
-A exportação de `games.json` não instala jogos nem inicia streaming. O agente
-de execução atual é um protótipo local. Antes de aceitar jogadores, será
-necessário implementar pareamento seguro do host, autorização curta, heartbeat,
-isolamento por sessão, cgroups e backend de streaming validado.
+O executor local skyhub-agent.py aceita perfis allowlist e pode registrar
+processos iniciados com um ID de sessão (start ID_DO_JOGO --session-id UUID).
+O comando remoto de encerramento só consegue finalizar processos que tenham
+sido iniciados e registrados dessa forma. A inicialização automática de jogos
+a partir de novas sessões da plataforma, o isolamento multiusuário completo,
+cgroups e o streaming ainda precisam ser integrados e testados antes de liberar
+jogadores reais.
 
-Nunca coloque service_role, chaves privadas, certificados ou credenciais de host
-no código ou no SQLite.
+O indicador de comunicação diferencia serviço local ativo de heartbeat remoto
+recente. Se o serviço estiver ativo, mas não houver heartbeat, confira a rede,
+o token e os logs do serviço com journalctl --user -u skyhub-communication.service.
+
+A exportação de games.json não instala jogos nem inicia streaming. Após
+revisar os perfis, o registro deve ser copiado para /etc/skyhub/games.json
+e permanecer administrado pelo host. Não execute o agente como root.
 
 ## Remover
 
