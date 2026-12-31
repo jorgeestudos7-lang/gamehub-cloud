@@ -141,7 +141,6 @@ export default function LauncherAdminPage() {
         <label>Motivo / observação<input required minLength={3} maxLength={240} value={reason} onChange={e => setReason(e.target.value)} placeholder="Ex.: ajuste autorizado pelo suporte" /></label>
         <button type="submit" disabled={busy || !selected}>{busy ? "Processando..." : direction === "credit" ? "Adicionar créditos" : "Descontar créditos"}</button>
       </form>
-    </section>
     </section>}
     {activeModule === "sessions" && <section className="admin-single-panel">
       <span className="admin-eyebrow">SESSÕES E CONTROLE DO HOST</span><h2>Sessões de jogo</h2>
@@ -150,13 +149,11 @@ export default function LauncherAdminPage() {
         <div><strong>{s.games?.title || "Jogo"} — {s.profiles?.display_name || s.profiles?.email || "Jogador"}</strong><span>Status: {s.status} • Solicitada: {new Date(s.requested_at).toLocaleString("pt-BR")}</span><small>ID: {s.id}</small>{s.failure_reason && <small>{s.failure_reason}</small>}</div>
         <button className="admin-secondary" type="button" disabled={busy || s.status === "stopping"} onClick={() => void stopSession(s)}>{s.status === "queued" ? "Cancelar fila" : "Bloquear / encerrar sessão"}</button>
       </article>)}</div>}
-    </section>
     </section>}
     {activeModule === "players" && <section className="admin-single-panel">
       <span className="admin-eyebrow">DIRETÓRIO DE JOGADORES</span><h2>Usuários e saldos</h2>
       <input aria-label="Buscar jogador" value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar por nome ou e-mail..." />
       <div className="admin-user-list">{filteredPlayers.map(p => <article key={p.id}><div><strong>{p.display_name || "Jogador sem nome"}</strong><span>{p.email || "E-mail não disponível"}</span><small>{p.is_admin ? "Administrador" : "Jogador"} • Cadastro {new Date(p.created_at).toLocaleDateString("pt-BR")}</small></div><strong>{money(p.wallet_balance_cents)}</strong></article>)}</div>
-    </section>
     </section>}
     {activeModule === "hosts" && <>
     <section className="admin-single-panel">
