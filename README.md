@@ -2,8 +2,7 @@
 
 Plataforma de cloud gaming em desenvolvimento, com catálogo público gerenciado pelo Supabase.
 
-## Estado desta entrega
-
+## Infraestrutura de jogos Linux\n\n- CachyOS definido como sistema operacional de referência dos hosts de jogos.\n- Protótipo local do agente Linux em `host-agent/`, com perfis allowlist e sem endpoint de rede.\n- Arquitetura documentada em `docs/architecture-cachyos.md`.\n- O host ainda não está conectado à aplicação e o streaming não está habilitado.\n\n## Estado desta entrega\n
 - Interface Next.js App Router.
 - Catálogo público alimentado dinamicamente pela tabela public.games do Supabase.
 - Imagens de divulgação externas com URL de origem e crédito registrados por jogo.
