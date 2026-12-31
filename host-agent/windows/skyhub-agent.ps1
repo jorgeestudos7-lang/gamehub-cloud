@@ -20,7 +20,9 @@ function Get-HostConfig {
 }
 function Test-UnderRoot([string]$Path,[string]$Base) {
  $p=[IO.Path]::GetFullPath($Path).TrimEnd('\')
- $b=[IO.Path]::GetFullPath($Base).TrimEnd('\')+'\'
+ $basePath=[IO.Path]::GetFullPath($Base).TrimEnd('\')
+ if ($p.Equals($basePath,[StringComparison]::OrdinalIgnoreCase)) { return $true }
+ $b=$basePath+'\'
  return $p.StartsWith($b,[StringComparison]::OrdinalIgnoreCase)
 }
 function Get-Profiles {
