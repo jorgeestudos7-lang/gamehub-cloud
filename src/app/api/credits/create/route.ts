@@ -7,7 +7,6 @@ const ALLOWED_PACKAGES = new Set([2000, 5000, 10000, 20000]);
 const API_URL = "https://api.rivoopay.com";
 
 type RivooResponse = {
-  status?: string;
   message?: string;
   errors?: unknown;
   data?: {
