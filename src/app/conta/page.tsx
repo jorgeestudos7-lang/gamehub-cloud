@@ -1,10 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import dynamic from "next/dynamic";
 import { createClient } from "@/lib/supabase/client";
 
-const MercadoPagoCardCheckout = dynamic(() => import("@/components/payments/mercadopago-card-checkout"), { ssr: false });
 
 type AccountUser = { id: string; email?: string; user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> };
 type PlayerProfile = { id: string; email: string | null; display_name: string | null; wallet_balance_cents: number; created_at: string };
@@ -54,9 +52,6 @@ export default function AccountPage() {
   const [activeTab, setActiveTab] = useState<"inicio" | "creditos" | "jogos" | "historico" | "perfil">("inicio");
   const [selectedAmount, setSelectedAmount] = useState(5000);
   const [payment, setPayment] = useState<CreditOrder | null>(null);
-  const [pixAttemptKey, setPixAttemptKey] = useState("");
-  const [cardAttemptKey, setCardAttemptKey] = useState("");
-  const [cardCheckout, setCardCheckout] = useState(false);
   const [busy, setBusy] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [message, setMessage] = useState("");
@@ -104,6 +99,24 @@ export default function AccountPage() {
     if (gameResult.data) setGames(gameResult.data as PlayerGame[]);
     if (!settingsResult.error) setHourlyRateCents(settingsResult.data?.hourly_rate_cents ?? null);
   }, [supabase, user]);
+
+  useEffect(() => {
+    if (!user) return;
+    const params = new URLSearchParams(window.location.search);
+    const checkout = params.get("checkout");
+    const orderId = params.get("order_id");
+    if (!checkout) return;
+    setActiveTab("creditos");
+    if (checkout === "processing") setMessage("Estamos verificando seu pagamento com o Mercado Pago. Esta tela será atualizada assim que recebermos a confirmação.");
+    else if (checkout === "failure") setMessage("O Mercado Pago informou que o pagamento não foi aprovado. Nenhum crédito foi liberado.");
+    else if (checkout === "pending") setMessage("Pagamento em processamento. Assim que o Mercado Pago confirmar, seus créditos serão liberados automaticamente.");
+    if (orderId) {
+      void fetch(`/api/payments/${encodeURIComponent(orderId)}/status`, { cache: "no-store" })
+        .then(async response => { const data = await response.json(); if (response.ok && data.order) { setPayment(data.order as CreditOrder); if (data.order.status === "paid") { setMessage("Pagamento concluído! Seus créditos foram adicionados à carteira."); await loadDashboard(); } } })
+        .catch(() => undefined);
+    }
+    window.history.replaceState({}, "", "/conta");
+  }, [user, loadDashboard]);
 
   useEffect(() => {
     if (!payment?.id || payment.status !== "pending") return;
@@ -160,28 +173,17 @@ export default function AccountPage() {
 
   async function buyCredits() {
     setBusy(true); setMessage("");
-    const attemptKey = pixAttemptKey || crypto.randomUUID();
-    setPixAttemptKey(attemptKey);
+    const attemptKey = crypto.randomUUID();
     try {
-      const response = await fetch("/api/payments/pix", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amountCents: selectedAmount, idempotencyKey: attemptKey }) });
+      const response = await fetch("/api/payments/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amountCents: selectedAmount, idempotencyKey: attemptKey }) });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Não foi possível gerar o Pix.");
-      setPayment(result.order as CreditOrder); setPixAttemptKey(""); setActiveTab("creditos");
-      setMessage("Pix gerado pelo Mercado Pago. Os créditos entram após a confirmação do pagamento.");
-      await loadDashboard();
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Falha ao iniciar a compra. Tente novamente."); }
-    finally { setBusy(false); }
-  }
-
-  async function submitCardPayment(formData: Record<string, unknown>) {
-    const attemptKey = cardAttemptKey || crypto.randomUUID();
-    setCardAttemptKey(attemptKey);
-    const response = await fetch("/api/payments/card", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...formData, amountCents: selectedAmount, idempotencyKey: attemptKey }) });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "Não foi possível processar o cartão.");
-    setPayment(result.order as CreditOrder); setCardCheckout(false); setCardAttemptKey("");
-    setMessage(result.payment?.status === "approved" ? "Pagamento aprovado. Seus créditos já foram adicionados." : result.payment?.status === "rejected" ? "O pagamento foi recusado. Confira os dados ou tente outro cartão." : "Pagamento enviado ao Mercado Pago. A confirmação será atualizada automaticamente.");
-    await loadDashboard();
+      if (!response.ok || typeof result.checkoutUrl !== "string") throw new Error(result.error || "Não foi possível abrir o checkout.");
+      setMessage("Abrindo o ambiente seguro do Mercado Pago...");
+      window.location.assign(result.checkoutUrl);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Falha ao iniciar o pagamento. Tente novamente.");
+      setBusy(false);
+    }
   }
 
   async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
@@ -199,11 +201,6 @@ export default function AccountPage() {
     setMessage("Perfil atualizado com sucesso.");
   }
 
-  async function copyPix() {
-    if (!payment?.pix_br_code) return;
-    try { await navigator.clipboard.writeText(payment.pix_br_code); setMessage("Código Pix copiado. Cole no aplicativo do seu banco."); }
-    catch { setMessage("Não foi possível copiar automaticamente. Selecione e copie o código Pix."); }
-  }
 
   if (checkingSession) {
     return <main className="admin-shell"><section className="admin-login account-panel"><span className="admin-eyebrow">SKY HUB • ÁREA DO JOGADOR</span><h1>Carregando sua conta...</h1></section></main>;
@@ -246,25 +243,17 @@ export default function AccountPage() {
         </section>}
 
         {activeTab === "creditos" && <section className="player-content">
-          <div className="player-section-heading"><div><span className="admin-eyebrow">CARTEIRA DIGITAL</span><h2>Adicionar créditos</h2><p>Escolha um pacote e pague com Pix ou cartão de crédito pelo Checkout Transparente do Mercado Pago.</p></div></div>
-          <div className="credit-package-grid">{CREDIT_PACKAGES.map(pack => <button type="button" key={pack.amount} className={selectedAmount === pack.amount ? "selected" : ""} onClick={() => { setSelectedAmount(pack.amount); setPixAttemptKey(""); setCardAttemptKey(""); setCardCheckout(false); }}><span>{pack.name}</span><strong>{pack.label}</strong><small>{pack.detail}</small><i>{pack.amount === 5000 ? "POPULAR" : pack.amount === 10000 ? "MAIS TEMPO" : "CRÉDITOS"}</i></button>)}</div>
-          <div className="credit-purchase-footer"><div><span>VOCÊ RECEBE</span><strong>{money(selectedAmount)} em créditos</strong><small>1 crédito equivale a R$ 1,00 de saldo na carteira.</small></div><div className="player-payment-actions"><button type="button" className="player-primary-button" onClick={() => void buyCredits()} disabled={busy}>{busy ? "Gerando Pix..." : "Pagar com Pix"}</button><button type="button" className="player-primary-button" onClick={() => { setCardAttemptKey(crypto.randomUUID()); setCardCheckout(true); }} disabled={busy}>Pagar com cartão</button></div></div>
-          {cardCheckout && <div className="player-payment-card">
-            <div className="player-section-heading"><div><span className="admin-eyebrow">CHECKOUT TRANSPARENTE</span><h2>Cartão de crédito</h2></div><button type="button" className="admin-text-button" onClick={() => setCardCheckout(false)}>Fechar</button></div>
-            <MercadoPagoCardCheckout amountCents={selectedAmount} email={user.email || ""} onSubmit={submitCardPayment} />
-          </div>}
+          <div className="player-section-heading"><div><span className="admin-eyebrow">CARTEIRA DIGITAL</span><h2>Adicionar créditos</h2><p>Escolha um pacote e conclua o pagamento no ambiente oficial e protegido do Mercado Pago.</p></div></div>
+          <div className="credit-package-grid">{CREDIT_PACKAGES.map(pack => <button type="button" key={pack.amount} className={selectedAmount === pack.amount ? "selected" : ""} onClick={() => setSelectedAmount(pack.amount)}><span>{pack.name}</span><strong>{pack.label}</strong><small>{pack.detail}</small><i>{pack.amount === 5000 ? "POPULAR" : pack.amount === 10000 ? "MAIS TEMPO" : "CRÉDITOS"}</i></button>)}</div>
+          <div className="credit-purchase-footer"><div><span>VOCÊ RECEBE</span><strong>{money(selectedAmount)} em créditos</strong><small>1 crédito equivale a R$ 1,00 de saldo na carteira.</small></div><div className="player-payment-actions"><button type="button" className="player-primary-button" onClick={() => void buyCredits()} disabled={busy}>{busy ? "Abrindo Mercado Pago..." : "Pagar com Mercado Pago"}</button></div></div>
           {activePayment && <div className="player-payment-card">
             <div className="player-section-heading"><div><span className="admin-eyebrow">PEDIDO {activePayment.id.slice(0,8).toUpperCase()}</span><h2>{activePayment.status === "paid" ? "Pagamento confirmado" : activePayment.status === "failed" ? "Pagamento não aprovado" : paymentExpired ? "Pix expirado" : activePayment.payment_method === "credit_card" ? "Pagamento com cartão" : "Pague com Pix"}</h2></div><span className={activePayment.status === "paid" ? "payment-status paid" : activePayment.status === "failed" || paymentExpired ? "payment-status expired" : "payment-status pending"}>{activePayment.status === "paid" ? "PAGO" : activePayment.status === "failed" ? "NÃO APROVADO" : paymentExpired ? "EXPIRADO" : "AGUARDANDO PAGAMENTO"}</span></div>
             {activePayment.status === "paid" ? <div className="player-payment-success"><strong>Créditos adicionados à sua carteira!</strong><span>{money(activePayment.credits_cents)} foram liberados.</span></div>
               : activePayment.status === "failed" ? <p>O Mercado Pago não aprovou esta tentativa. Você pode tentar novamente com outro método de pagamento.</p>
-              : activePayment.payment_method === "credit_card" ? <div><p>Estamos consultando a confirmação do cartão com o Mercado Pago. Esta tela será atualizada automaticamente.</p><small>Detalhe: {activePayment.status_detail || "em análise"}</small></div>
-              : paymentExpired ? <p>Este código Pix expirou. Gere uma nova cobrança para continuar.</p>
-              : <div className="player-pix-layout">
-                {activePayment.pix_qr_base64 && <img className="player-pix-qr" src={activePayment.pix_qr_base64} alt="QR Code Pix para pagamento" />}
-                <div><strong>{money(activePayment.amount_cents)}</strong><p>Escaneie o QR Code com o aplicativo do seu banco ou copie o código Pix.</p><textarea readOnly value={activePayment.pix_br_code || ""} aria-label="Pix copia e cola" /><button type="button" className="player-primary-button" onClick={() => void copyPix()}>Copiar Pix copia e cola</button><small>Após pagar, a confirmação atualiza automaticamente.</small></div>
-              </div>}
+              : paymentExpired ? <p>Este pedido expirou. Inicie uma nova compra para continuar.</p>
+              : <div><strong>{money(activePayment.amount_cents)}</strong><p>Conclua o pagamento no checkout do Mercado Pago. Estamos verificando a confirmação automaticamente; seus créditos só serão liberados após a validação do pagamento.</p><small>Detalhe: {activePayment.status_detail || "aguardando confirmação"}</small></div>}
           </div>}
-          <div className="player-payment-note"><strong>Pagamento protegido</strong><span>O saldo só é creditado depois que o servidor consulta a API do Mercado Pago, valida a assinatura do webhook e confere o valor e o pedido. Os dados sensíveis do cartão são tokenizados no navegador.</span></div>
+          <div className="player-payment-note"><strong>Pagamento protegido pelo Mercado Pago</strong><span>Você será direcionado ao site oficial do Mercado Pago para informar os dados e escolher Pix ou cartão. Os dados de pagamento são tratados diretamente pelo provedor; a Sky Hub não recebe nem armazena os dados do cartão. O saldo só é liberado após validação do pagamento no servidor.</span></div>
           <div className="player-section-heading"><div><span className="admin-eyebrow">PEDIDOS</span><h2>Minhas compras</h2></div></div>
           <div className="player-list">{orders.length ? orders.slice(0,8).map(order => <article key={order.id}><div><strong>Compra de créditos • {money(order.amount_cents)}</strong><small>{dateTime(order.created_at)}</small></div><b className={order.status === "paid" ? "positive" : "muted"}>{order.status === "paid" ? "Pago" : order.status === "expired" ? "Expirado" : order.status === "failed" ? "Falhou" : "Pendente"}</b></article>) : <div className="player-empty"><span>Você ainda não possui compras.</span></div>}</div>
         </section>}
