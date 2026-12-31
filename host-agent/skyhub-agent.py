@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -17,6 +18,8 @@ from typing import Any
 
 CONFIG = Path(os.environ.get("SKYHUB_AGENT_CONFIG", "/etc/skyhub/agent.json"))
 DEFAULT_REGISTRY = Path("/etc/skyhub/games.json")
+STATE_DIR = Path(os.environ.get("XDG_DATA_HOME", str(Path.home()/".local"/"share")))/"skyhub-agent"
+SESSIONS_FILE = STATE_DIR/"sessions.json"
 
 
 def load_json(path: Path) -> dict[str, Any]:
@@ -91,7 +94,32 @@ def list_games() -> int:
     return 0
 
 
-def launch(game_id: str) -> int:
+def process_start_ticks(pid: int) -> str | None:
+    try:
+        raw = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        fields = raw.rsplit(")", 1)[1].split()
+        return fields[19]
+    except (OSError, IndexError):
+        return None
+
+
+def load_sessions() -> dict[str, Any]:
+    try:
+        value = json.loads(SESSIONS_FILE.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_sessions(value: dict[str, Any]) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    temporary = SESSIONS_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(value, indent=2), encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    temporary.replace(SESSIONS_FILE)
+
+
+def launch(game_id: str, session_id: str | None = None) -> int:
     root, profiles = load_profiles()
     profile = profiles.get(game_id)
     if profile is None:
@@ -106,10 +134,41 @@ def launch(game_id: str) -> int:
     # No shell, no player-controlled input, and a deliberately small environment.
     env = {"HOME": os.environ.get("HOME", "/var/lib/skyhub"),
            "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+    if session_id and not re.fullmatch(r"[0-9a-fA-F-]{36}", session_id):
+        raise SystemExit("ID de sessão inválido.")
     process = subprocess.Popen([executable, *args], cwd=cwd, env=env,
                                stdin=subprocess.DEVNULL, close_fds=True,
                                start_new_session=True)
-    print(json.dumps({"game_id": game_id, "pid": process.pid, "status": "started"}))
+    if session_id:
+        sessions = load_sessions()
+        sessions[session_id] = {"game_id": game_id, "pid": process.pid,
+                                "pgid": os.getpgid(process.pid),
+                                "start_ticks": process_start_ticks(process.pid)}
+        save_sessions(sessions)
+    print(json.dumps({"game_id": game_id, "session_id": session_id, "pid": process.pid, "status": "started"}))
+    return 0
+
+
+def stop_session(session_id: str) -> int:
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", session_id):
+        raise SystemExit("ID de sessão inválido.")
+    sessions = load_sessions()
+    record = sessions.get(session_id)
+    if not isinstance(record, dict):
+        raise SystemExit("Sessão não encontrada no registro local deste host.")
+    pid, pgid = record.get("pid"), record.get("pgid")
+    start_ticks = record.get("start_ticks")
+    if not isinstance(pid, int) or not isinstance(pgid, int) or not start_ticks:
+        raise SystemExit("Registro local da sessão inválido.")
+    if process_start_ticks(pid) != start_ticks:
+        sessions.pop(session_id, None); save_sessions(sessions)
+        raise SystemExit("Processo já encerrou ou PID foi reutilizado; registro removido.")
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    sessions.pop(session_id, None); save_sessions(sessions)
+    print(json.dumps({"session_id": session_id, "status": "termination_requested"}))
     return 0
 
 
@@ -120,8 +179,13 @@ def main() -> int:
     sub.add_parser("list", help="listar e validar perfis locais")
     start = sub.add_parser("start", help="iniciar um perfil autorizado")
     start.add_argument("game_id")
+    start.add_argument("--session-id")
+    stop = sub.add_parser("stop-session", help="encerrar um processo registrado por ID de sessão")
+    stop.add_argument("session_id")
     args = parser.parse_args()
-    return list_games() if args.command == "list" else launch(args.game_id)
+    if args.command == "list": return list_games()
+    if args.command == "stop-session": return stop_session(args.session_id)
+    return launch(args.game_id, args.session_id)
 
 
 if __name__ == "__main__":
