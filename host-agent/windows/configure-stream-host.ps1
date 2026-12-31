@@ -18,9 +18,11 @@ $config=@{cloud_url=$cloud.TrimEnd('/');host_id=$hostId;host_token=$token;games_
 $path=Join-Path $root "stream-agent.json"
 $config|ConvertTo-Json|Set-Content -LiteralPath $path -Encoding UTF8
 $acl=Get-Acl $path;$acl.SetAccessRuleProtection($true,$false)
-foreach($entry in @(
- New-Object Security.AccessControl.FileSystemAccessRule("SYSTEM","FullControl","Allow"),
- New-Object Security.AccessControl.FileSystemAccessRule("BUILTIN\Administrators","FullControl","Allow")
-)){$acl.SetAccessRule($entry)}
+$rules=@(
+ [System.Security.AccessControl.FileSystemAccessRule]::new("SYSTEM","FullControl","Allow"),
+ [System.Security.AccessControl.FileSystemAccessRule]::new("BUILTIN\Administrators","FullControl","Allow"),
+ [System.Security.AccessControl.FileSystemAccessRule]::new([System.Security.Principal.WindowsIdentity]::GetCurrent().User,"FullControl","Allow")
+)
+foreach($entry in $rules){$acl.SetAccessRule($entry)}
 Set-Acl -LiteralPath $path -AclObject $acl
 Write-Host "Host configurado. Inicie Sky Hub Stream Host pelo atalho da área de trabalho." -ForegroundColor Green
