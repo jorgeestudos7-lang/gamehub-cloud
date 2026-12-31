@@ -13,7 +13,8 @@ export function getMercadoPagoPublicKey() { return process.env.MP_PUBLIC_KEY || 
 export function getAppBaseUrl() {
   const value = process.env.APP_BASE_URL || process.env.VERCEL_URL;
   if (!value) throw new Error("APP_BASE_URL_NOT_CONFIGURED");
-  return value.startsWith("http") ? value.replace(/\/$/, "") : `https://${value.replace(/\/$/, "")}`;
+  const normalized = value.endsWith("/") ? value.slice(0, -1) : value;
+  return normalized.startsWith("http") ? normalized : `https://${normalized}`;
 }
 export function getSupabaseServiceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
