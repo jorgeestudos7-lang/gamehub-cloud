@@ -1,12 +1,34 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
+export const runtime = "nodejs";
+
 const ALLOWED_PACKAGES = new Set([2000, 5000, 10000, 20000]);
+const API_URL = "https://api.rivoopay.com";
+
+type RivooResponse = {
+  status?: string;
+  message?: string;
+  errors?: unknown;
+  data?: {
+    id?: string;
+    status?: string;
+    paymentStatus?: string;
+    brCode?: string;
+    brCodeBase64?: string;
+    expiresAt?: string;
+    externalId?: string;
+  };
+  id?: string;
+  brCode?: string;
+  brCodeBase64?: string;
+  expiresAt?: string;
+};
 
 export async function POST(request: Request) {
-  const apiKey = process.env.ABACATEPAY_API_KEY;
+  const apiKey = process.env.RIVOOPAY_API_KEY;
   if (!apiKey) {
-    return NextResponse.json({ error: "A integração AbacatePay ainda precisa da chave de API no ambiente Production da Vercel." }, { status: 503 });
+    return NextResponse.json({ error: "A integração RivooPay está preparada, mas falta configurar RIVOOPAY_API_KEY nas variáveis privadas da Vercel Production." }, { status: 503 });
   }
 
   const supabase = await createClient();
@@ -22,50 +44,51 @@ export async function POST(request: Request) {
 
   const { data: orderId, error: orderError } = await supabase.rpc("create_credit_order", { p_amount_cents: amountCents });
   if (orderError || !orderId) {
-    console.error("Could not create credit order:", orderError?.message);
+    console.error("Could not create RivooPay credit order:", orderError?.message);
     return NextResponse.json({ error: "Não foi possível iniciar a compra. Tente novamente." }, { status: 500 });
   }
 
   try {
-    const response = await fetch("https://api.abacatepay.com/v2/transparents/create", {
+    const response = await fetch(`${API_URL}/charge/pix`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      headers: {
+        "X-API-KEY": apiKey,
+        "Content-Type": "application/json",
+        "Idempotency-Key": orderId,
+      },
       body: JSON.stringify({
-        method: "PIX",
-        data: {
-          amount: amountCents,
-          description: "Créditos Sky Hub Games Cloud",
-          externalId: orderId,
-          expiresIn: 1800,
-          metadata: { orderId, userId: user.id },
-        },
+        amount: amountCents,
+        externalId: orderId,
+        expiresIn: 1800,
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(20000),
     });
 
-    const result = await response.json().catch(() => null) as {
-      success?: boolean;
-      error?: string | null;
-      data?: { id?: string; status?: string; brCode?: string; brCodeBase64?: string; expiresAt?: string };
-    } | null;
+    const result = await response.json().catch(() => null) as RivooResponse | null;
+    const payment = result?.data ?? result;
+    const paymentId = payment?.id;
+    const pixCode = payment?.brCode;
+    const qrBase64 = payment?.brCodeBase64 || null;
+    const expiresAt = payment?.expiresAt || null;
 
-    const payment = result?.data;
-    if (!response.ok || result?.success === false || !payment?.id || !payment.brCode) {
-      console.error("AbacatePay create payment failed:", response.status, result?.error || "Invalid response");
-      return NextResponse.json({ error: "A AbacatePay não conseguiu gerar o Pix. Nenhum crédito foi cobrado." }, { status: 502 });
+    if (!response.ok || !paymentId || !pixCode) {
+      console.error("RivooPay create payment failed:", response.status, result?.message || "Invalid response");
+      return NextResponse.json({ error: response.status === 401 || response.status === 403
+        ? "A RivooPay recusou a chave ou a conta ainda não está habilitada. Confira a configuração do provedor."
+        : "A RivooPay não conseguiu gerar o Pix. Nenhum crédito foi liberado." }, { status: 502 });
     }
 
     const { error: attachError } = await supabase.rpc("attach_credit_order_payment", {
       p_order_id: orderId,
-      p_provider_payment_id: payment.id,
-      p_pix_br_code: payment.brCode,
-      p_pix_qr_base64: payment.brCodeBase64 || null,
-      p_expires_at: payment.expiresAt || null,
+      p_provider_payment_id: paymentId,
+      p_pix_br_code: pixCode,
+      p_pix_qr_base64: qrBase64,
+      p_expires_at: expiresAt,
     });
     if (attachError) {
-      console.error("Could not attach AbacatePay payment:", attachError.message);
-      return NextResponse.json({ error: "O Pix foi criado, mas não conseguimos vincular o pedido. Entre em contato com o suporte antes de pagar." }, { status: 500 });
+      console.error("Could not attach RivooPay payment:", attachError.message);
+      return NextResponse.json({ error: "O Pix foi criado, mas não conseguimos vincular o pedido. Não pague novamente; entre em contato com o suporte." }, { status: 500 });
     }
 
     return NextResponse.json({
@@ -73,15 +96,15 @@ export async function POST(request: Request) {
         id: orderId,
         amount_cents: amountCents,
         credits_cents: amountCents,
-        provider_payment_id: payment.id,
-        status: payment.status || "PENDING",
-        pix_br_code: payment.brCode,
-        pix_qr_base64: payment.brCodeBase64 || null,
-        expires_at: payment.expiresAt || null,
+        provider_payment_id: paymentId,
+        status: payment?.paymentStatus || payment?.status || "PROCESSING",
+        pix_br_code: pixCode,
+        pix_qr_base64: qrBase64,
+        expires_at: expiresAt,
       },
     });
   } catch (error) {
-    console.error("AbacatePay request error:", error);
-    return NextResponse.json({ error: "Não foi possível conectar à AbacatePay. Tente novamente." }, { status: 502 });
+    console.error("RivooPay request error:", error);
+    return NextResponse.json({ error: "Não foi possível conectar à RivooPay. Tente novamente." }, { status: 502 });
   }
 }
