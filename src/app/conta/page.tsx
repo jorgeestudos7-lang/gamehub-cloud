@@ -192,7 +192,7 @@ export default function AccountPage() {
   }
 
   async function buyPix() {
-    const cpf = pixCpf.replace(/\\D/g, "");
+    const cpf = pixCpf.replace(/\D/g, "");
     if (cpf.length !== 11) { setMessage("Informe um CPF válido com 11 números para gerar o Pix."); return; }
     setBusy(true); setMessage("");
     const attemptKey = pixAttemptKey || crypto.randomUUID();
@@ -276,7 +276,7 @@ export default function AccountPage() {
           <div className="credit-purchase-footer"><div><span>VOCÊ RECEBE</span><strong>{money(selectedAmount)} em créditos</strong><small>1 crédito equivale a R$ 1,00 de saldo na carteira.</small></div><div className="player-payment-actions"><button type="button" className="player-primary-button" onClick={() => void buyCredits()} disabled={busy || !creditPackages.length}>{busy ? "Abrindo Mercado Pago..." : "Outras formas de pagamento"}</button></div></div>
           <div className="player-payment-card">
             <div className="player-section-heading"><div><span className="admin-eyebrow">PIX INTEGRADO</span><h2>Pagar com Pix sem sair da Sky Hub</h2><p>Informe seu CPF para gerar um QR Code oficial do Mercado Pago nesta mesma tela.</p></div></div>
-            <label className="player-profile-form">CPF do pagador<input inputMode="numeric" autoComplete="off" maxLength={14} value={pixCpf} onChange={event => setPixCpf(event.target.value.replace(/\\D/g, "").slice(0,11))} placeholder="Somente números" /></label>
+            <label className="player-profile-form">CPF do pagador<input inputMode="numeric" autoComplete="off" maxLength={14} value={pixCpf} onChange={event => setPixCpf(event.target.value.replace(/\D/g, "").slice(0,11))} placeholder="Somente números" /></label>
             <button type="button" className="player-primary-button" onClick={() => void buyPix()} disabled={busy || !creditPackages.length}>{busy ? "Gerando Pix..." : "Gerar QR Code Pix"}</button>
           </div>
           {activePayment && <div className="player-payment-card">
