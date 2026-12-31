@@ -11,6 +11,7 @@ python3 -m venv "$APP_HOME/venv"
 "$APP_HOME/venv/bin/pip" install -r "$ROOT/requirements.txt"
 install -m 0644 "$ROOT/skyhub_manager.py" "$APP_HOME/app/skyhub_manager.py"
 install -m 0755 "$ROOT/../host-agent/skyhub-communication.py" "$APP_HOME/agent/skyhub-communication.py"
+install -m 0755 "$ROOT/../host-agent/skyhub-agent.py" "$APP_HOME/agent/skyhub-agent.py"
 install -m 0644 "$ROOT/../host-agent/skyhub-communication.service" "$HOME/.config/systemd/user/skyhub-communication.service"
 systemctl --user daemon-reload
 cat > "$BIN_HOME/skyhub-host-manager" <<EOF
