@@ -285,31 +285,20 @@ export default function CatalogAdminPage() {
         </form>
       </section>}
       {activeTab === "pagamentos" && <section className="admin-single-panel">
-        <span className="admin-eyebrow">PROVEDOR DE PAGAMENTO</span><h2>RivooPay • Pix</h2>
-        <div className="admin-integration-status"><span className="status-indicator" /> Integração de cobrança e webhook implementada • aguardando credenciais e teste real</div>
-        <p>A criação de cobranças Pix e o recebimento de confirmações estão preparados para a API RivooPay. A chave da API e o segredo do webhook são mantidos somente no ambiente privado da Vercel; não os informe nesta tela nem os compartilhe no chat.</p>
+        <span className="admin-eyebrow">PROVEDOR DE PAGAMENTO</span><h2>Mercado Pago • Checkout Transparente</h2>
+        <div className="admin-integration-status"><span className="status-indicator" /> Integração de Pix e cartão implementada • aguardando credenciais privadas e teste real</div>
+        <p>O checkout usa o SDK oficial do Mercado Pago no servidor e o Brick oficial no navegador. Pix e cartão são processados no backend; dados de cartão são tokenizados no navegador e PAN/CVV não são enviados ao Sky Hub.</p>
         <div className="admin-integration-grid">
-          <article><span>01 / CRIAÇÃO DO PIX</span><strong>Endpoint RivooPay implementado</strong><p>O servidor cria cobranças Pix em centavos, envia um identificador único do pedido e usa chave de idempotência para evitar cobranças duplicadas.</p></article>
-          <article><span>02 / CONFIRMAÇÃO</span><strong>Webhook com HMAC-SHA256</strong><p>O endpoint confere a assinatura do corpo original, verifica o evento charge.paid e rejeita pagamentos em modo de teste.</p></article>
-          <article><span>03 / CARTEIRA</span><strong>Crédito automático protegido</strong><p>O banco confere o pedido, o identificador externo e o valor, e registra a transação com proteção contra eventos repetidos.</p></article>
+          <article><span>01 / PIX</span><strong>QR Code + copia e cola</strong><p>Geração no servidor, validade de 30 minutos, chave de idempotência e consulta automática do estado.</p></article>
+          <article><span>02 / CARTÃO</span><strong>Checkout Brick oficial</strong><p>Tokenização segura no navegador, parcelas e identificação do titular. O servidor recebe token, nunca número completo nem CVV.</p></article>
+          <article><span>03 / CARTEIRA</span><strong>Crédito automático protegido</strong><p>O banco confere pedido, pagamento, valor e idempotência. Apenas status aprovado libera saldo.</p></article>
         </div>
         <div className="admin-integration-grid">
-          <article><span>CONFIGURAÇÃO PENDENTE</span><strong>RIVOOPAY_API_KEY</strong><p>Adicionar a chave de API da RivooPay como variável privada no ambiente Production da Vercel. A conta RivooPay precisa estar habilitada para criar cobranças.</p></article>
-          <article><span>CONFIGURAÇÃO PENDENTE</span><strong>RIVOOPAY_WEBHOOK_SECRET</strong><p>Cadastrar na RivooPay o endereço <code>/api/webhooks/rivoopay</code> e os eventos <code>charge.processing</code> e <code>charge.paid</code>. Salvar o segredo retornado como variável privada na Vercel.</p></article>
-          <article><span>PREPARAÇÃO DO BANCO</span><strong>Provisionar segredo no Supabase</strong><p>Depois de adicionar o segredo do webhook na Vercel e publicar esta versão, entre como administrador e use o botão abaixo para armazenar apenas o hash no banco.</p></article>
+          <article><span>VARIÁVEL PRIVADA OBRIGATÓRIA</span><strong>MP_ACCESS_TOKEN</strong><p>Cadastre o Access Token de produção no ambiente Production da Vercel como variável sensível. Não use Client Secret no lugar dele.</p></article>
+          <article><span>VARIÁVEL PRIVADA OBRIGATÓRIA</span><strong>MP_WEBHOOK_SECRET</strong><p>Gere/revele a Assinatura secreta em Mercado Pago → Suas integrações → Webhooks e cadastre-a como variável sensível na Vercel.</p></article>
+          <article><span>CONFIGURAÇÃO PÚBLICA</span><strong>MP_PUBLIC_KEY + APP_BASE_URL</strong><p>A Public Key já está preparada para o checkout. APP_BASE_URL deve apontar para https://gamehub-cloud.vercel.app.</p></article>
         </div>
-        <button type="button" disabled={busy} onClick={async () => {
-          setBusy(true); setMessage("");
-          try {
-            const response = await fetch("/api/admin/rivoopay/configure-webhook", { method: "POST" });
-            const result = await response.json();
-            if (!response.ok) throw new Error(result.error || "Falha ao configurar webhook.");
-            setMessage("Segredo do webhook configurado no Supabase com sucesso.");
-          } catch (error) {
-            setMessage(error instanceof Error ? error.message : "Não foi possível configurar o webhook.");
-          } finally { setBusy(false); }
-        }}>{busy ? "Configurando..." : "Configurar segredo do webhook no banco"}</button>
-        <p className="admin-hint">O botão acima só funciona depois que RIVOOPAY_WEBHOOK_SECRET estiver configurado na Vercel Production. O segredo não é exibido nem enviado ao navegador. Pagamentos reais ainda precisam de uma validação ponta a ponta antes da ativação comercial.</p>
+        <p className="admin-hint">Webhook de produção: <code>https://gamehub-cloud.vercel.app/api/webhooks/mercadopago</code>. No painel do Mercado Pago, habilite notificações do tópico <code>payment</code>. Os webhooks RivooPay antigos permanecem ativos apenas para concluir pedidos históricos; novas compras usam Mercado Pago.</p>
       </section>}
       {message && <p className="admin-message admin-global-message">{message}</p>}
       <footer className="admin-footnote">Acesso protegido por Supabase Auth + app_metadata.role = admin + políticas RLS no banco.</footer>
