@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import OperationsAdminPage from "../launcher/page";
 
 type Game = {
   id: string; slug: string; title: string; description: string | null; genre: string | null;
@@ -31,7 +32,7 @@ export default function CatalogAdminPage() {
   const [games, setGames] = useState<Game[]>([]);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"catalogo" | "precos" | "usuarios" | "pagamentos">("catalogo");
+  const [activeTab, setActiveTab] = useState<"catalogo" | "precos" | "usuarios" | "pagamentos" | "operacoes">("catalogo");
   const [players, setPlayers] = useState<PlayerProfile[]>([]);
   const [catalogSearch, setCatalogSearch] = useState("");
   const [catalogFilter, setCatalogFilter] = useState<"todos" | "publicados" | "rascunhos" | "disponiveis" | "em-breve">("todos");
@@ -198,13 +199,13 @@ export default function CatalogAdminPage() {
         <div><a className="admin-back" href="/">← Ver site</a><span className="admin-eyebrow">SKY HUB • CENTRAL DE CONTROLE</span><h1>Painel administrativo</h1><p>Catálogo, preços e preparação dos meios de pagamento em um só lugar.</p></div>
         <button type="button" className="admin-secondary" onClick={signOut}>Sair ({user.email})</button>
       </header>
-      <nav className="admin-tabs" aria-label="Seções administrativas">\n        <a href="/admin/launcher">Launcher / Operações</a>
+      <nav className="admin-tabs" aria-label="Seções administrativas">\n        <button className={activeTab === "operacoes" ? "active" : ""} onClick={() => { setActiveTab("operacoes"); setMessage(""); }}>Operações e infraestrutura</button>
         <button className={activeTab === "catalogo" ? "active" : ""} onClick={() => { setActiveTab("catalogo"); setMessage(""); }}>Catálogo de games</button>
         <button className={activeTab === "precos" ? "active" : ""} onClick={() => { setActiveTab("precos"); setMessage(""); }}>Valor por hora</button>
         <button className={activeTab === "usuarios" ? "active" : ""} onClick={() => { setActiveTab("usuarios"); setMessage(""); }}>Jogadores ({players.length})</button>
         <button className={activeTab === "pagamentos" ? "active" : ""} onClick={() => { setActiveTab("pagamentos"); setMessage(""); }}>Pagamentos</button>
       </nav>
-      {activeTab === "catalogo" && <>
+      {activeTab === "operacoes" && <OperationsAdminPage />}\n      {activeTab === "catalogo" && <>
       <section className="admin-metrics">
         <article><span>JOGOS CADASTRADOS</span><strong>{games.length}</strong></article>
         <article><span>PUBLICADOS</span><strong>{games.filter(g => g.published).length}</strong></article>
