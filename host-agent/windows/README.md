@@ -4,6 +4,10 @@ Host de streaming WebRTC para Windows 10 x64. O computador executa o jogo localm
 
 ## O que esta versão implementa
 
+- Aplicativo desktop nativo para Windows com telas de visão geral, conexão com servidor, autenticação administrativa, biblioteca local de jogos e controle de streaming.
+- Login administrativo sem senha: envio e confirmação de código OTP pelo Supabase Auth; a sessão só é aceita se `app_metadata.role` for `admin`.
+- Cadastro de jogos pela interface, selecionando o arquivo `.exe`, diretório de trabalho e argumentos. Com administrador autenticado, o jogo também é criado/atualizado no catálogo web como rascunho não publicado.
+
 - Captura a tela principal do Windows e transmite vídeo por WebRTC (VP8).
 - Captura o áudio de saída do Windows via WASAPI loopback quando o dispositivo permite.
 - Recebe teclado e mouse do navegador pelo DataChannel.
@@ -23,6 +27,8 @@ Host de streaming WebRTC para Windows 10 x64. O computador executa o jogo localm
 - O Windows 10 encerrou o suporte geral em 14/10/2025. Este instalador não remove avisos de compatibilidade nem substitui atualizações de segurança.
 
 ## Instalação
+
+Após instalar, abra **Sky Hub Games Cloud** pela Área de Trabalho. Na aba **Servidor e conta**, configure URL, ID e token do host; depois informe o e-mail administrativo e confirme o código recebido. Na aba **Biblioteca de jogos**, selecione o executável `.exe` e cadastre o perfil. O slug informado deve corresponder ao identificador do jogo no catálogo web. O registro remoto fica como rascunho para publicação posterior no painel web. Na aba **Streaming**, inicie o host; as sessões continuam sendo solicitadas pelo painel de operações.
 
 1. Execute `SkyHub-Streaming-Host-Setup.exe` como Administrador.
 2. No painel Sky Hub, abra **Administração → Operações → Hosts e conexão** e cadastre este computador. Copie o ID e o token gerados.
@@ -61,3 +67,7 @@ As credenciais do host ficam em `%LOCALAPPDATA%\SkyHub\HostAgent\stream-agent.js
 ## Remoção
 
 Execute o desinstalador do Windows. Os jogos e as credenciais no perfil do usuário não são apagados automaticamente; remova-os manualmente se desejar.
+
+## Limite de execução em segundo plano
+
+Esta versão abre o executável como processo filho do aplicativo, mas não o renderiza dentro de um painel próprio nem o mantém invisível em segundo plano. O pipeline atual captura o monitor principal do Windows; portanto, o jogo aparece no desktop e a captura transmite essa tela ao navegador. Jogos minimizados, protegidos por anti-cheat, com DRM ou que exijam captura exclusiva podem não transmitir. Para executar/renderizar o jogo realmente isolado dentro da janela do Sky Hub, será necessário substituir a captura de tela por captura dedicada de janela/jogo (Windows Graphics Capture/DXGI ou integração específica) e tratar áudio/input por sessão. Não anunciar compatibilidade universal antes desses testes.
