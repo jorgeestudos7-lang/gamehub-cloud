@@ -39,7 +39,7 @@ Name: "{group}\Sky Hub Host Agent - Instrucoes"; Filename: "{app}\README.md"
 
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install-windows.ps1"" -AllowUnsupportedWindows10"; StatusMsg: "Instalando o agente local Sky Hub..."; Flags: runhidden waituntilterminated; RunOnceId: "SkyHubHostInstall"
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install-windows.ps1"" -AllowUnsupportedWindows10"; StatusMsg: "Instalando o agente local Sky Hub..."; Flags: runhidden waituntilterminated
 
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-windows.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "SkyHubHostUninstall"
