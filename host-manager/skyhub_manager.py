@@ -174,7 +174,12 @@ class Manager(QMainWindow):
         form=QFormLayout()
         self.url=QLineEdit(self.store.get("supabase_url")); self.key=QLineEdit(self.store.get("supabase_anon_key")); self.key.setEchoMode(QLineEdit.Password)
         self.host=QLineEdit(self.store.get("host_name","skyhub-host-01")); self.root=QLineEdit(self.store.get("games_root","/srv/skyhub/games"))
-        form.addRow("URL Supabase",self.url); form.addRow("Chave publishable",self.key); form.addRow("Identificação do host",self.host); form.addRow("Raiz dos jogos",self.root); v.addLayout(form)
+        self.cloud_url=QLineEdit(self.store.get("cloud_url","https://gamehub-cloud.vercel.app"))
+        self.agent_host_id=QLineEdit(self.store.get("agent_host_id",""))
+        self.agent_token=QLineEdit(); self.agent_token.setEchoMode(QLineEdit.Password); self.agent_token.setPlaceholderText("Cole o token gerado no painel web")
+        form.addRow("URL Supabase",self.url); form.addRow("Chave publishable",self.key); form.addRow("Identificação do host",self.host); form.addRow("Raiz dos jogos",self.root)
+        form.addRow("URL da Vercel",self.cloud_url); form.addRow("ID do host pareado",self.agent_host_id); form.addRow("Token de pareamento",self.agent_token); v.addLayout(form)
+        v.addWidget(QLabel("O token fica em arquivo local com permissão 600; não é enviado ao SQLite nem exibido em texto."))
         save=QPushButton("Salvar configurações"); save.clicked.connect(self.save_settings); v.addWidget(save,alignment=Qt.AlignLeft)
         v.addWidget(QLabel("<h2>Conta administrativa</h2>"))
         self.email=QLineEdit(); self.email.setPlaceholderText("E-mail"); self.password=QLineEdit(); self.password.setPlaceholderText("Senha"); self.password.setEchoMode(QLineEdit.Password)
@@ -188,9 +193,23 @@ class Manager(QMainWindow):
         p=QWidget(); v=QVBoxLayout(p); v.addWidget(self.heading("Histórico e auditoria"))
         self.audit=QPlainTextEdit(); self.audit.setReadOnly(True); v.addWidget(self.audit); self.tabs.addTab(p,"Atividades")
     def save_settings(self):
-        for k,w in [("supabase_url",self.url),("supabase_anon_key",self.key),("host_name",self.host),("games_root",self.root)]: self.store.set(k,w.text().strip())
-        self.store.log("Configurações locais atualizadas"); self.refresh_audit()
-        QMessageBox.information(self,"Salvo","Configurações gravadas no SQLite local.")
+        for k,w in [("supabase_url",self.url),("supabase_anon_key",self.key),("host_name",self.host),("games_root",self.root),("cloud_url",self.cloud_url),("agent_host_id",self.agent_host_id)]: self.store.set(k,w.text().strip())
+        config_dir=Path.home()/".config"/"skyhub"; config_dir.mkdir(parents=True,exist_ok=True)
+        config_path=config_dir/"agent.json"
+        existing={}
+        try: existing=json.loads(config_path.read_text(encoding="utf-8"))
+        except Exception: pass
+        token=self.agent_token.text().strip() or existing.get("host_token","")
+        host_id=self.agent_host_id.text().strip()
+        if bool(token) != bool(host_id):
+            QMessageBox.warning(self,"Pareamento incompleto","Informe juntos o ID do host e o token. Para salvar outras configurações, preencha ambos ou deixe ambos vazios."); return
+        agent_config={"games_root":self.root.text().strip() or "/srv/skyhub/games","registry":"/etc/skyhub/games.json","cloud_url":self.cloud_url.text().strip().rstrip("/"),"host_id":host_id,"host_token":token}
+        if host_id and not agent_config["cloud_url"].startswith("https://"):
+            QMessageBox.warning(self,"URL inválida","A URL da Vercel deve usar HTTPS."); return
+        config_path.write_text(json.dumps(agent_config,indent=2)+"\\n",encoding="utf-8"); os.chmod(config_path,0o600)
+        self.agent_token.clear()
+        self.store.log("Configurações locais atualizadas; arquivo de pareamento protegido em "+str(config_path)); self.refresh_audit()
+        QMessageBox.information(self,"Salvo","Configurações gravadas. O token foi armazenado em arquivo local protegido. Reinicie a comunicação para aplicar o pareamento.")
     def login(self):
         if not all([self.url.text().strip(),self.key.text().strip(),self.email.text().strip(),self.password.text()]):
             QMessageBox.warning(self,"Dados necessários","Preencha URL, chave pública, e-mail e senha."); return
