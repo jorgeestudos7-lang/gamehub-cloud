@@ -7,7 +7,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QFormLayout, QLineEdit, QPushButton, QLabel, QTabWidget, QMessageBox, QPlainTextEdit,
     QTableWidget, QTableWidgetItem, QHeaderView, QDialog, QDialogButtonBox, QSpinBox,
-    QCheckBox, QGroupBox)
+    QCheckBox, QGroupBox, QInputDialog)
 from supabase import create_client
 import keyring
 try:
@@ -15,7 +15,7 @@ try:
 except ImportError:
     psutil = None
 
-APP_DIR = Path.home()/".local"/"share"/"skyhub-manager"
+APP_DIR = Path(os.environ.get("XDG_DATA_HOME", str(Path.home()/".local"/"share")))/"skyhub-manager"
 DB_PATH = APP_DIR/"manager.sqlite3"
 REGISTRY_PATH = APP_DIR/"games.json"
 SERVICE = "skyhub-communication.service"
@@ -82,7 +82,7 @@ class Manager(QMainWindow):
         QGroupBox::title{subcontrol-origin:margin;left:10px;padding:0 5px}
         """)
         self.tabs=QTabWidget(); self.setCentralWidget(self.tabs)
-        self.build_overview(); self.build_communication(); self.build_games(); self.build_sessions(); self.build_settings(); self.build_audit()
+        self.build_overview(); self.build_communication(); self.build_games(); self.build_sessions(); self.build_users(); self.build_settings(); self.build_audit()
         self.timer=QTimer(self); self.timer.timeout.connect(self.refresh_overview); self.timer.start(5000)
         self.refresh_overview(); self.refresh_games(); self.refresh_audit()
 
@@ -121,8 +121,54 @@ class Manager(QMainWindow):
         v.addWidget(QLabel("Consulta de sessões no Supabase. Ações de encerramento e cobrança dependem da integração segura do agente e do backend."))
         self.session_table=QTableWidget(0,6); self.session_table.setHorizontalHeaderLabels(["Solicitada","Jogador","Jogo","Estado","Host","Início"])
         self.session_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); v.addWidget(self.session_table)
-        b=QPushButton("Atualizar sessões"); b.clicked.connect(self.refresh_sessions); v.addWidget(b,alignment=Qt.AlignLeft)
+        row=QHBoxLayout(); b=QPushButton("Atualizar sessões"); b.clicked.connect(self.refresh_sessions); row.addWidget(b)
+        stop=QPushButton("Encerrar sessão selecionada"); stop.clicked.connect(self.stop_selected_session); row.addWidget(stop); row.addStretch(); v.addLayout(row)
         self.tabs.addTab(p,"Sessões")
+    def build_users(self):
+        p=QWidget(); v=QVBoxLayout(p); v.addWidget(self.heading("Usuários e carteira"))
+        v.addWidget(QLabel("Consulte contas e faça ajustes auditados de créditos. O saldo nunca pode ficar negativo."))
+        self.user_table=QTableWidget(0,5); self.user_table.setHorizontalHeaderLabels(["Nome","E-mail","Saldo (R$)","Administrador","ID"])
+        self.user_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); v.addWidget(self.user_table)
+        row=QHBoxLayout(); refresh=QPushButton("Atualizar usuários"); refresh.clicked.connect(self.refresh_users); row.addWidget(refresh)
+        adjust=QPushButton("Adicionar / descontar créditos"); adjust.clicked.connect(self.adjust_selected_user); row.addWidget(adjust); row.addStretch(); v.addLayout(row)
+        self.tabs.addTab(p,"Usuários")
+    def refresh_users(self):
+        if not self.client or not self.user: return
+        try:
+            users=self.client.table("profiles").select("id,email,display_name,wallet_balance_cents,is_admin").order("created_at",desc=True).limit(500).execute().data or []
+            self.user_table.setRowCount(len(users))
+            for i,u in enumerate(users):
+                vals=[u.get("display_name") or "",u.get("email") or "",f'{(u.get("wallet_balance_cents") or 0)/100:.2f}',"Sim" if u.get("is_admin") else "Não",u.get("id","")]
+                for j,val in enumerate(vals): self.user_table.setItem(i,j,QTableWidgetItem(str(val)))
+        except Exception as e: QMessageBox.warning(self,"Consulta de usuários",str(e))
+    def adjust_selected_user(self):
+        if not self.client or not self.user: QMessageBox.warning(self,"Login necessário","Entre como administrador."); return
+        row=self.user_table.currentRow()
+        if row<0: QMessageBox.information(self,"Selecione","Selecione um usuário."); return
+        uid=self.user_table.item(row,4).text(); email=self.user_table.item(row,1).text()
+        amount,ok=QInputDialog.getDouble(self,"Ajustar carteira","Valor em reais (positivo adiciona, negativo desconta):",0.0,-1000000,1000000,2)
+        if not ok or round(amount*100)==0: return
+        reason,ok=QInputDialog.getText(self,"Motivo do ajuste","Informe o motivo (obrigatório):")
+        if not ok or len(reason.strip())<3: QMessageBox.warning(self,"Motivo inválido","Informe pelo menos 3 caracteres."); return
+        try:
+            self.client.rpc("admin_adjust_wallet",{"p_user_id":uid,"p_amount_cents":round(amount*100),"p_description":reason.strip()}).execute()
+            self.store.log(f"Ajuste de carteira para {email}: R$ {amount:.2f}"); self.refresh_users(); self.refresh_audit()
+            QMessageBox.information(self,"Concluído","Ajuste de carteira realizado e registrado.")
+        except Exception as e: QMessageBox.critical(self,"Falha no ajuste",str(e))
+    def stop_selected_session(self):
+        if not self.client or not self.user: QMessageBox.warning(self,"Login necessário","Entre como administrador."); return
+        row=self.session_table.currentRow()
+        if row<0: QMessageBox.information(self,"Selecione","Selecione uma sessão."); return
+        item=self.session_table.item(row,0); session_id=item.data(Qt.UserRole) if item else None
+        if not session_id: QMessageBox.warning(self,"Sessão","Não foi possível identificar a sessão selecionada."); return
+        reason,ok=QInputDialog.getText(self,"Encerrar sessão","Motivo do encerramento:")
+        if not ok or len(reason.strip())<3: return
+        if QMessageBox.question(self,"Confirmar","Solicitar encerramento desta sessão?")!=QMessageBox.Yes: return
+        try:
+            self.client.rpc("admin_stop_game_session",{"p_session_id":session_id,"p_reason":reason.strip()}).execute()
+            self.store.log("Solicitado encerramento de sessão "+str(session_id)); self.refresh_sessions(); self.refresh_audit()
+            QMessageBox.information(self,"Solicitação enviada","O estado da sessão foi atualizado. O agente deverá concluir o encerramento do processo.")
+        except Exception as e: QMessageBox.critical(self,"Falha ao encerrar",str(e))
     def build_settings(self):
         p=QWidget(); v=QVBoxLayout(p); v.addWidget(self.heading("Configurações e autenticação"))
         form=QFormLayout()
@@ -154,6 +200,7 @@ class Manager(QMainWindow):
             if (getattr(result.user,"app_metadata",{}) or {}).get("role")!="admin":
                 self.client.auth.sign_out(); self.client=None; raise RuntimeError("A conta não possui permissão administrativa.")
             self.user=result.user
+            self.refresh_users()
             try:
                 if result.session and result.session.refresh_token: keyring.set_password(KEYRING_SERVICE,"refresh_token",result.session.refresh_token)
             except Exception: pass
@@ -249,6 +296,7 @@ class Manager(QMainWindow):
                 u=users.get(s.get("user_id"),{}); g=games.get(s.get("game_id"),{})
                 vals=[s.get("requested_at",""),u.get("email") or u.get("display_name",""),g.get("title",""),s.get("status",""),s.get("host_id",""),s.get("started_at","")]
                 for j,val in enumerate(vals): self.session_table.setItem(i,j,QTableWidgetItem(str(val or "")))
+                if self.session_table.item(i,0): self.session_table.item(i,0).setData(Qt.UserRole,s.get("id"))
         except Exception as e: QMessageBox.warning(self,"Consulta de sessões",str(e))
     def refresh_audit(self):
         rows=self.store.db.execute("SELECT created_at,event FROM audit ORDER BY id DESC LIMIT 200").fetchall()
