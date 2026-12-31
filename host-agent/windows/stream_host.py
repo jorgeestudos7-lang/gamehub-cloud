@@ -121,9 +121,13 @@ async def stream_session(config, session_id, game_id):
     args=profile.get("args",[])
     if not isinstance(args,list) or not all(isinstance(x,str) for x in args):
         raise RuntimeError("Argumentos locais inválidos.")
-    process=subprocess.Popen([str(exe),*args],cwd=str(work),shell=False)
-    pc=RTCPeerConnection(RTCConfiguration(iceServers=[RTCIceServer(urls=["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"])]))
     screen=ScreenTrack(); audio=DesktopAudioTrack()
+    try:
+        process=subprocess.Popen([str(exe),*args],cwd=str(work),shell=False)
+    except Exception:
+        screen.stop(); audio.stop()
+        raise
+    pc=RTCPeerConnection(RTCConfiguration(iceServers=[RTCIceServer(urls=["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"])]))
     pc.addTrack(screen); pc.addTrack(audio)
     @pc.on("datachannel")
     def on_datachannel(channel):
