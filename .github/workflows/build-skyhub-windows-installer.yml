@@ -1,4 +1,4 @@
-name: Build Sky Hub Windows Installer
+name: Build Sky Hub Windows Streaming Installer
 
 on:
   push:
@@ -20,18 +20,28 @@ jobs:
         with:
           ref: main
 
-      - name: Verify installer sources
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: host-agent/windows/requirements-stream.txt
+
+      - name: Verify source files
         shell: pwsh
         run: |
           $required = @(
             "host-agent/windows/skyhub-agent.ps1",
             "host-agent/windows/install-windows.ps1",
             "host-agent/windows/uninstall-windows.ps1",
+            "host-agent/windows/stream_host.py",
+            "host-agent/windows/configure-stream-host.ps1",
             "host-agent/windows/SkyHub-Host-Setup.iss"
           )
           foreach ($file in $required) {
-            if (-not (Test-Path $file -PathType Leaf)) { throw "Missing installer source: $file" }
+            if (-not (Test-Path $file -PathType Leaf)) { throw "Missing source: $file" }
           }
+          python -m py_compile host-agent/windows/stream_host.py
           $tokens = $null
           $parseErrors = $null
           [System.Management.Automation.Language.Parser]::ParseFile(
@@ -41,33 +51,48 @@ jobs:
           ) | Out-Null
           if ($parseErrors.Count -gt 0) { $parseErrors | Format-List | Out-String | Write-Error }
 
+      - name: Install Python streaming runtime
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r host-agent/windows/requirements-stream.txt
+
+      - name: Package WebRTC host executable
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --name SkyHub-Stream-Host --collect-all aiortc --collect-all av --collect-all aioice --collect-all soundcard --collect-all mss --collect-all PIL --collect-all cryptography --collect-all pylibsrtp host-agent/windows/stream_host.py
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
+          New-Item -ItemType Directory -Path host-agent/windows/stream-dist -Force | Out-Null
+          Copy-Item -Path "dist/SkyHub-Stream-Host/*" -Destination "host-agent/windows/stream-dist" -Recurse -Force
+          if (-not (Test-Path "host-agent/windows/stream-dist/SkyHub-Stream-Host.exe")) { throw "Streaming host executable missing." }
+
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --yes --no-progress
 
-      - name: Compile installer
+      - name: Compile Windows installer
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { throw "Inno Setup compiler not found." }
           & $iscc "host-agent/windows/SkyHub-Host-Setup.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
-          $exe = "host-agent/windows/output/SkyHub-Host-Setup.exe"
+          $exe = "host-agent/windows/output/SkyHub-Streaming-Host-Setup.exe"
           if (-not (Test-Path $exe -PathType Leaf)) { throw "Installer EXE was not produced." }
           Get-FileHash $exe -Algorithm SHA256 | Format-List
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SkyHub-Host-Setup
-          path: host-agent/windows/output/SkyHub-Host-Setup.exe
+          name: SkyHub-Streaming-Host-Setup
+          path: host-agent/windows/output/SkyHub-Streaming-Host-Setup.exe
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish versioned GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: skyhub-host-v0.1.${{ github.run_number }}
-          name: Sky Hub Host Installer v0.1.${{ github.run_number }}
+          tag_name: skyhub-stream-v0.2.${{ github.run_number }}
+          name: Sky Hub Streaming Host v0.2.${{ github.run_number }}
           generate_release_notes: true
-          files: host-agent/windows/output/SkyHub-Host-Setup.exe
+          files: host-agent/windows/output/SkyHub-Streaming-Host-Setup.exe
