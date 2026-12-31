@@ -1,0 +1,10 @@
+{
+  "games": {
+    "exemplo-jogo": {
+      "enabled": false,
+      "executable": "C:\\SkyHub\\Games\\exemplo-jogo\\game.exe",
+      "args": [],
+      "working_directory": "C:\\SkyHub\\Games\\exemplo-jogo"
+    }
+  }
+}
