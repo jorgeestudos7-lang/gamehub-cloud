@@ -54,7 +54,7 @@ export async function POST(request: Request) {
       expires_at: payment.date_of_expiration || null,
     } });
   } catch (error) {
-    console.error("Mercado Pago Pix error:", error instanceof Error ? error.message : "unknown");
+    console.error("Mercado Pago Pix error:", error instanceof Error ? error.name : "UnknownError");
     return NextResponse.json({ error: "Não foi possível concluir a cobrança Pix. Se o pedido já foi criado, tente novamente com a mesma tentativa." }, { status: 502 });
   }
 }
