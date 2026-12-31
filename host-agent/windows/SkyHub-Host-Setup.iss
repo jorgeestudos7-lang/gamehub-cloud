@@ -34,10 +34,13 @@ Source: "{#SourceDir}uninstall-windows.ps1"; DestDir: "{app}"; Flags: ignorevers
 Source: "{#SourceDir}games.example.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}configure-stream-host.ps1"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SourceDir}stream-dist\\*"; DestDir: "{app}\\stream-host"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}stream-dist\*"; DestDir: "{app}\stream-host"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\Sky Hub Host Agent - Instrucoes"; Filename: "{app}\README.md"
+Name: "{group}\Configurar conexao Sky Hub"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\configure-stream-host.ps1"""
+Name: "{group}\Iniciar Sky Hub Stream Host"; Filename: "{app}\stream-host\SkyHub-Stream-Host.exe"; WorkingDir: "{app}\stream-host"
+Name: "{autodesktop}\Sky Hub Stream Host"; Filename: "{app}\stream-host\SkyHub-Stream-Host.exe"; WorkingDir: "{app}\stream-host"
 
 
 [Run]
