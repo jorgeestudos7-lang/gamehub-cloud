@@ -1,5 +1,5 @@
-#define MyAppName "Sky Hub Host Agent"
-#define MyAppVersion "0.2.0"
+#define MyAppName "Sky Hub Games Cloud"
+#define MyAppVersion "0.3.0"
 #define MyPublisher "Sky Hub Games Cloud"
 #define SourceDir AddBackslash(SourcePath)
 
