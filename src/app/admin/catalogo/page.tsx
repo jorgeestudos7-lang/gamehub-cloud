@@ -330,12 +330,12 @@ export default function CatalogAdminPage() {
         </form>
       </section>}
       {activeTab === "pagamentos" && <section className="admin-single-panel">
-        <span className="admin-eyebrow">PROVEDOR DE PAGAMENTO</span><h2>Mercado Pago • Checkout Transparente</h2>
+        <span className="admin-eyebrow">PROVEDOR DE PAGAMENTO</span><h2>Mercado Pago • Pix integrado + Checkout Pro</h2>
         <div className="admin-integration-status"><span className="status-indicator" /> Integração de Pix e cartão implementada • aguardando credenciais privadas e teste real</div>
-        <p>O checkout usa o SDK oficial do Mercado Pago no servidor e o Brick oficial no navegador. Pix e cartão são processados no backend; dados de cartão são tokenizados no navegador e PAN/CVV não são enviados ao Sky Hub.</p>
+        <p>O Pix é criado no servidor pela API oficial de pagamentos do Mercado Pago e exibido nesta página por QR Code e código Copia e Cola. Cartões e demais opções usam o Checkout Pro hospedado pelo Mercado Pago.</p>
         <div className="admin-integration-grid">
           <article><span>01 / PIX</span><strong>QR Code + copia e cola</strong><p>Geração no servidor, validade de 30 minutos, chave de idempotência e consulta automática do estado.</p></article>
-          <article><span>02 / CARTÃO</span><strong>Checkout Brick oficial</strong><p>Tokenização segura no navegador, parcelas e identificação do titular. O servidor recebe token, nunca número completo nem CVV.</p></article>
+          <article><span>02 / CARTÃO</span><strong>Checkout Pro hospedado</strong><p>Cartões e outros meios são processados no ambiente oficial do Mercado Pago, sem trafegar dados de cartão pelos servidores da Sky Hub.</p></article>
           <article><span>03 / CARTEIRA</span><strong>Crédito automático protegido</strong><p>O banco confere pedido, pagamento, valor e idempotência. Apenas status aprovado libera saldo.</p></article>
         </div>
         <div className="admin-integration-grid">
