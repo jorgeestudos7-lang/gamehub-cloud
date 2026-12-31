@@ -190,9 +190,17 @@ class Manager(tk.Tk):
         except Exception:messagebox.showerror(APP,"Caminho inválido.");return
         if not exe.is_file() or exe.suffix.lower()!=".exe" or (root not in exe.parents and exe!=root) or (root not in work.parents and work!=root) or not work.is_dir():
             messagebox.showerror(APP,"O .exe e a pasta de trabalho precisam existir dentro da pasta raiz permitida.");return
-        self.games[gid]={"title":self.gtitle.get().strip() or gid,"enabled":True,"executable":str(exe),"args":self.args.get().split(),"working_directory":str(work)}
+        title=self.gtitle.get().strip() or gid
+        if self.access_token:
+            try:
+                payload={"slug":gid,"title":title,"description":"Jogo cadastrado pelo Gerenciador Windows.","genre":None,"platform":"Windows","image_url":None,"image_alt":None,"image_source_url":None,"image_credit":None,"enabled":True,"published":False,"sort_order":100}
+                http(self.supabase_base()+"/rest/v1/games?on_conflict=slug","POST",payload,{**self.auth_headers(),"Prefer":"resolution=merge-duplicates,return=representation"})
+            except Exception as e:
+                messagebox.showerror(APP,"Não foi possível registrar no catálogo web. O perfil local não foi salvo.\n"+str(e));return
+        self.games[gid]={"title":title,"enabled":True,"executable":str(exe),"args":self.args.get().split(),"working_directory":str(work)}
         ROOT.mkdir(parents=True,exist_ok=True);GAMES.write_text(json.dumps({"games":self.games},indent=2),encoding="utf-8")
-        self.refresh_games();messagebox.showinfo(APP,"Jogo cadastrado na biblioteca local do host.")
+        self.refresh_games()
+        messagebox.showinfo(APP,"Jogo registrado no catálogo web como rascunho (não publicado) e perfil local salvo." if self.access_token else "Perfil local salvo. Entre como administrador para registrar o jogo também no catálogo web.")
     def remove_game(self):
         gid=self.gid.get().strip()
         if gid not in self.games:return
