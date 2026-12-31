@@ -1,13 +1,30 @@
 import { NextResponse } from "next/server";
-import { createClient as createAdminClient } from "@supabase/supabase-js";
+import { createClient as createAdminClient, SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
-  const auth = await createClient();
-  const { data: { user }, error: authError } = await auth.auth.getUser();
-  if (authError || !user) return NextResponse.json({ error: "authentication_required" }, { status: 401 });
+  const bearer = (request.headers.get("authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+  let auth: SupabaseClient;
+  let user;
+  if (bearer) {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    if (!supabaseUrl || !publishableKey) return NextResponse.json({ error: "auth_not_configured" }, { status: 503 });
+    auth = createAdminClient(supabaseUrl, publishableKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: "Bearer " + bearer } },
+    });
+    const { data, error } = await auth.auth.getUser(bearer);
+    user = data.user;
+    if (error || !user) return NextResponse.json({ error: "authentication_required" }, { status: 401 });
+  } else {
+    auth = await createClient();
+    const { data, error } = await auth.auth.getUser();
+    user = data.user;
+    if (error || !user) return NextResponse.json({ error: "authentication_required" }, { status: 401 });
+  }
   if (user.app_metadata?.role !== "admin") return NextResponse.json({ error: "admin_required" }, { status: 403 });
   const { id } = await context.params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "invalid_session_id" }, { status: 400 });
