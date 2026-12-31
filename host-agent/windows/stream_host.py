@@ -135,6 +135,7 @@ async def stream_session(config, session_id, game_id):
                 payload=json.loads(message)
                 if isinstance(payload,dict): apply_input(channel,payload,screen)
             except Exception: pass
+    completed=False
     try:
         deadline=time.monotonic()+180
         offer=None
@@ -150,15 +151,23 @@ async def stream_session(config, session_id, game_id):
         await wait_ice_complete(pc)
         request(config["cloud_url"].rstrip("/")+"/api/host-agent/stream?session_id="+session_id,config["host_token"],"POST",{"type":"answer","sdp":pc.localDescription.sdp})
         print(f"Streaming ativo: sessão {session_id} / jogo {game_id}",flush=True)
+        disconnected_at=None
         while pc.connectionState not in ("failed","closed") and process.poll() is None:
+            if pc.connectionState=="disconnected":
+                disconnected_at=disconnected_at or time.monotonic()
+                if time.monotonic()-disconnected_at>15: raise ConnectionError("Conexão WebRTC perdida.")
+            else: disconnected_at=None
             await asyncio.sleep(1)
+        if pc.connectionState=="failed": raise ConnectionError("Conexão WebRTC falhou.")
+        completed=True
     finally:
         await pc.close()
         screen.stop(); audio.stop()
         if process.poll() is None:
             subprocess.run(["taskkill.exe","/PID",str(process.pid),"/T","/F"],capture_output=True,timeout=15)
-        try: request(config["cloud_url"].rstrip("/")+"/api/host-agent/stream?session_id="+session_id,config["host_token"],"DELETE")
-        except Exception: pass
+        if completed:
+            try: request(config["cloud_url"].rstrip("/")+"/api/host-agent/stream?session_id="+session_id,config["host_token"],"DELETE")
+            except Exception: pass
 
 async def report_failure(config, session_id, message):
     try:
