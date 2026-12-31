@@ -13,7 +13,9 @@
     "@supabase/supabase-js": "2.100.1",
     "next": "16.1.1",
     "react": "19.2.3",
-    "react-dom": "19.2.3"
+    "react-dom": "19.2.3",
+    "mercadopago": "3.7.0",
+    "@mercadopago/sdk-react": "1.2.0"
   },
   "devDependencies": {
     "@types/node": "22.19.3",
