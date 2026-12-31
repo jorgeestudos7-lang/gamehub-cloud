@@ -25,16 +25,22 @@ export async function POST(request: Request) {
 
   const token = randomBytes(32).toString("base64url");
   const tokenHash = createHash("sha256").update(token).digest("hex");
-  const { data: host, error: hostError } = await db.from("hosts")
-    .insert({ name, status: "offline" }).select("id,name,status").single();
-  if (hostError || !host) {
-    console.error("Host enrollment create failed:", hostError?.message);
-    return NextResponse.json({ error: "host_create_failed" }, { status: 500 });
+  const { data: existingRows, error: lookupError } = await db.from("hosts")
+    .select("id,name,status").eq("name", name).order("created_at", { ascending: false }).limit(1);
+  if (lookupError) return NextResponse.json({ error: "host_lookup_failed" }, { status: 500 });
+  let host = existingRows?.[0] ?? null;
+  if (!host) {
+    const { data, error: hostError } = await db.from("hosts")
+      .insert({ name, status: "offline" }).select("id,name,status").single();
+    if (hostError || !data) {
+      console.error("Host enrollment create failed:", hostError?.message);
+      return NextResponse.json({ error: "host_create_failed" }, { status: 500 });
+    }
+    host = data;
   }
   const { error: credentialError } = await db.from("host_agent_credentials")
-    .insert({ host_id: host.id, token_hash: tokenHash });
+    .upsert({ host_id: host.id, token_hash: tokenHash, revoked_at: null }, { onConflict: "host_id" });
   if (credentialError) {
-    await db.from("hosts").delete().eq("id", host.id);
     console.error("Host credential create failed:", credentialError.message);
     return NextResponse.json({ error: "host_credential_create_failed" }, { status: 500 });
   }
