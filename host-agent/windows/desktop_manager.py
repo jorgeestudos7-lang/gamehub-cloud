@@ -3,22 +3,22 @@ import json, os, subprocess, sys, urllib.request, tkinter as tk
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog
 
-APP = "Sky Hub Games Cloud"
+APP = "WINMANAGER — Sky Hub Games Cloud"
 ROOT = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "SkyHub" / "HostAgent"
 CONFIG_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "SkyHub" / "HostAgent"
 CONFIG = CONFIG_DIR / "stream-agent.json"
 GAMES = ROOT / "games.json"
 
-BG = "#0b1120"
-SIDEBAR = "#101a2d"
-PANEL = "#152238"
-PANEL_ALT = "#1a2b45"
+BG = "#0B0E14"
+SIDEBAR = "#10141d"
+PANEL = "#131822"
+PANEL_ALT = "#1a2230"
 TEXT = "#f3f6fc"
-MUTED = "#9aabc4"
-ACCENT = "#5b8cff"
+MUTED = "#929db0"
+ACCENT = "#3B82F6"
 GREEN = "#35c995"
 RED = "#ff6b78"
-BORDER = "#263a58"
+BORDER = "#1F2937"
 
 def http(url, method="GET", payload=None, headers=None):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
@@ -30,9 +30,9 @@ def http(url, method="GET", payload=None, headers=None):
 class Manager(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Sky Hub Games Cloud | Host Manager")
-        self.geometry("1320x880")
-        self.minsize(1120, 740)
+        self.title("WINMANAGER v2.4 | Sky Hub Games Cloud")
+        self.geometry("1440x940")
+        self.minsize(1180, 760)
         self.configure(bg=BG)
         self.access_token = ""
         self.admin_email = ""
@@ -84,8 +84,8 @@ class Manager(tk.Tk):
         self.sidebar.pack_propagate(False)
         brand = tk.Frame(self.sidebar, bg=SIDEBAR, padx=22, pady=24)
         brand.pack(fill="x")
-        tk.Label(brand, text="◈  SKY HUB", bg=SIDEBAR, fg="#ffffff", font=("Segoe UI", 17, "bold")).pack(anchor="w")
-        tk.Label(brand, text="GAMES CLOUD  /  HOST", bg=SIDEBAR, fg="#7f96b8", font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(5, 0))
+        tk.Label(brand, text="◈  WINMANAGER", bg=SIDEBAR, fg="#ffffff", font=("Segoe UI", 16, "bold")).pack(anchor="w")
+        tk.Label(brand, text="SKY HUB GAMES CLOUD  /  v2.4", bg=SIDEBAR, fg="#7f96b8", font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(5, 0))
         tk.Frame(self.sidebar, bg=BORDER, height=1).pack(fill="x", padx=18, pady=(2, 16))
         tk.Label(self.sidebar, text="WORKSPACE", bg=SIDEBAR, fg="#7186a5", font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=22, pady=(0, 8))
         self.nav_buttons = {}
@@ -93,7 +93,8 @@ class Manager(tk.Tk):
             ("dashboard", "▦   Visão geral"),
             ("connection", "◎   Servidor e conta"),
             ("catalog", "▤   Biblioteca de jogos"),
-            ("stream", "◉   Streaming"),
+            ("stream", "◉   Streaming & sessões"),
+            ("settings", "⚙   Configurações"),
         ]:
             b = tk.Button(self.sidebar, text=label, anchor="w", relief="flat", bd=0, padx=18, pady=13,
                           bg=SIDEBAR, fg="#aebdd2", activebackground="#1b3150", activeforeground="#ffffff",
@@ -124,11 +125,12 @@ class Manager(tk.Tk):
         self.build_connection()
         self.build_catalog()
         self.build_stream()
+        self.build_settings()
         self.show_page("dashboard")
 
     def show_page(self, key):
         self.current_page = key
-        titles = {"dashboard": "Visão geral", "connection": "Servidor e conta", "catalog": "Biblioteca de jogos", "stream": "Streaming"}
+        titles = {"dashboard": "Dashboard", "connection": "Servidor e autenticação", "catalog": "Biblioteca de jogos", "stream": "Streaming e sessões", "settings": "Configurações"}
         self.page_title.configure(text=titles[key])
         for name, frame in self.pages.items():
             frame.pack_forget()
@@ -159,16 +161,17 @@ class Manager(tk.Tk):
         self.page_heading(page, "Bem-vindo ao Sky Hub", "Central de controle do computador que executa e transmite seus jogos.")
         cards = tk.Frame(page, bg=BG)
         cards.pack(fill="x")
-        for i in range(3):
+        for i in range(4):
             cards.grid_columnconfigure(i, weight=1, uniform="metrics")
-        self.host_metric = self.metric_card(cards, "Agente de streaming", "Parado", "Estado do processo local", ACCENT)
+        self.host_metric = self.metric_card(cards, "Servidor host", "Parado", "Estado do agente local", ACCENT)
+        self.network_metric = self.metric_card(cards, "Conectividade", "Aguardando", "Última verificação", "#8b5cf6")
         self.games_metric = self.metric_card(cards, "Jogos cadastrados", "0", "Biblioteca deste computador", GREEN)
-        self.auth_metric = self.metric_card(cards, "Conta administrativa", "Desconectada", "Autenticação Supabase", "#b18cff")
+        self.auth_metric = self.metric_card(cards, "Autenticação", "Desconectada", "Conta administrativa", "#b18cff")
         # metric_card cards are inserted into parent through pack; reposition into a responsive grid
         for child in list(cards.winfo_children()):
             child.pack_forget()
         for i, child in enumerate(list(cards.winfo_children())):
-            child.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 10, 0), pady=0)
+            child.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0), pady=0)
         lower = tk.Frame(page, bg=BG)
         lower.pack(fill="both", expand=True, pady=(18, 0))
         left = self.panel(lower, 20)
@@ -298,6 +301,34 @@ class Manager(tk.Tk):
         tk.Label(info, text="Fluxo de operação", bg=PANEL, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(anchor="w")
         tk.Label(info, text="O painel web de operações solicita uma sessão. O agente local recebe a solicitação, inicia o executável cadastrado e estabelece a conexão WebRTC com o navegador do jogador. Mantenha o computador ligado, conectado à internet e com o aplicativo aberto.",
                  bg=PANEL, fg=MUTED, font=("Segoe UI", 10), justify="left", wraplength=850).pack(anchor="w", pady=(8, 0))
+
+    def build_settings(self):
+        page = tk.Frame(self.content, bg=BG)
+        self.pages["settings"] = page
+        self.page_heading(page, "Configurações do WinManager", "Preferências locais, diagnóstico e informações desta instalação.")
+        overview = tk.Frame(page, bg=BG)
+        overview.pack(fill="x")
+        for title, value, note in [("APLICATIVO", "WINMANAGER v2.4", "Gerenciador Windows do Sky Hub"), ("PLATAFORMA", "Sky Hub Games Cloud", "Conexão HTTPS configurável"), ("SEGURANÇA", "Allowlist ativa", "Somente executáveis cadastrados são iniciados")]:
+            card = self.panel(overview, 16)
+            card.pack(side="left", fill="both", expand=True, padx=(0, 9))
+            tk.Label(card, text=title, bg=PANEL, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w")
+            tk.Label(card, text=value, bg=PANEL, fg=TEXT, font=("Segoe UI", 13, "bold")).pack(anchor="w", pady=(8, 3))
+            tk.Label(card, text=note, bg=PANEL, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w")
+        details = self.panel(page, 20)
+        details.pack(fill="x", pady=(16, 0))
+        tk.Label(details, text="Diagnóstico e caminhos locais", bg=PANEL, fg=TEXT, font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        tk.Label(details, text="Configuração do agente:", bg=PANEL, fg=MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(14, 3))
+        tk.Label(details, text=str(CONFIG), bg=PANEL, fg=TEXT, font=("Consolas", 9), wraplength=900).pack(anchor="w")
+        tk.Label(details, text="Registro de jogos:", bg=PANEL, fg=MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(12, 3))
+        tk.Label(details, text=str(GAMES), bg=PANEL, fg=TEXT, font=("Consolas", 9), wraplength=900).pack(anchor="w")
+        controls = tk.Frame(details, bg=PANEL)
+        controls.pack(anchor="w", pady=(18, 0))
+        ttk.Button(controls, text="Abrir pasta de configuração", command=lambda: os.startfile(str(CONFIG_DIR)) if CONFIG_DIR.exists() else messagebox.showinfo(APP, "A pasta ainda não foi criada.")).pack(side="left", padx=(0, 8))
+        ttk.Button(controls, text="Atualizar diagnóstico", command=self.refresh_status).pack(side="left")
+        warning = self.panel(page, 18)
+        warning.pack(fill="x", pady=(14, 0))
+        tk.Label(warning, text="Importante", bg=PANEL, fg="#f0bd73", font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        tk.Label(warning, text="O estado de conectividade e streaming depende do agente local, da rede e do host. Esta tela não simula métricas: os indicadores refletem apenas verificações efetivamente realizadas pelo aplicativo.", bg=PANEL, fg=MUTED, font=("Segoe UI", 9), wraplength=900, justify="left").pack(anchor="w", pady=(5, 0))
 
     def choose_root(self):
         p = filedialog.askdirectory()
@@ -532,6 +563,7 @@ class Manager(tk.Tk):
             self.host_metric.configure(text="Parado")
         self.games_metric.configure(text=str(len(self.games)))
         self.auth_metric.configure(text="Conectada" if self.access_token else "Desconectada")
+        self.network_metric.configure(text="Configurada" if self.config_data.get("cloud_url") and self.config_data.get("host_id") else "Pendente")
 
 if __name__ == "__main__":
     if "--worker" in sys.argv:
