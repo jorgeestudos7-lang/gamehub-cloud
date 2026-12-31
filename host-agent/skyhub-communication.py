@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Outbound-only Sky Hub host communication daemon."""
 from __future__ import annotations
-import hashlib, json, os, ssl, time, urllib.error, urllib.request
+import hashlib, json, os, re, ssl, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 CONFIG=Path(os.environ.get("SKYHUB_AGENT_CONFIG",str(Path.home()/".config"/"skyhub"/"agent.json")))
@@ -29,6 +29,18 @@ def main():
                 status="failed"; message="unsupported_command"
                 if cmd.get("command")=="ping":
                     status="completed"; message="pong"
+                elif cmd.get("command")=="stop_session":
+                    session_id=(cmd.get("payload") or {}).get("session_id","")
+                    if re.fullmatch(r"[0-9a-fA-F-]{36}",session_id):
+                        agent=Path(__file__).with_name("skyhub-agent.py")
+                        try:
+                            stopped=subprocess.run([sys.executable,str(agent),"stop-session",session_id],capture_output=True,text=True,timeout=15,check=False)
+                            status="completed" if stopped.returncode==0 else "failed"
+                            message=(stopped.stdout or stopped.stderr or "stop_session finished").strip()[:500]
+                        except (OSError,subprocess.TimeoutExpired) as exc:
+                            status="failed"; message=str(exc)[:500]
+                    else:
+                        status="failed"; message="invalid_session_id"
                 request(base,token,"POST",{"action":"ack","status":status,"result":message},cmd.get("id"))
             time.sleep(max(3,min(30,int(result.get("poll_after_seconds",5)))))
         except (OSError,ValueError,KeyError,urllib.error.URLError,RuntimeError) as exc:
