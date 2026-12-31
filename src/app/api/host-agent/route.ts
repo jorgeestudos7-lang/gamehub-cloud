@@ -28,10 +28,15 @@ export async function POST(request: Request) {
   try { body = await request.json(); } catch { return NextResponse.json({error:"invalid_json"},{status:400}); }
   if (body.action === "heartbeat") {
     const now = new Date().toISOString();
-    const { error } = await auth.supabase.from("hosts").update({ status: "ready", last_heartbeat_at: now }).eq("id", auth.hostId);
-    if (error) return NextResponse.json({error:"heartbeat_failed"},{status:500});
-    await auth.supabase.from("host_agent_credentials").update({last_seen_at:now}).eq("host_id",auth.hostId);
-    return NextResponse.json({ok:true,server_time:now});
+    const { data: activeSessions, error: sessionsError } = await auth.supabase.from("game_sessions")
+      .select("id").eq("host_id", auth.hostId).in("status", ["provisioning", "active", "stopping"]).limit(1);
+    if (sessionsError) return NextResponse.json({ error: "heartbeat_session_check_failed" }, { status: 500 });
+    const status = activeSessions?.length ? "busy" : "ready";
+    const { error } = await auth.supabase.from("hosts").update({ status, last_heartbeat_at: now }).eq("id", auth.hostId);
+    if (error) return NextResponse.json({ error: "heartbeat_failed" }, { status: 500 });
+    const { error: credentialError } = await auth.supabase.from("host_agent_credentials").update({ last_seen_at: now }).eq("host_id", auth.hostId);
+    if (credentialError) return NextResponse.json({ error: "heartbeat_credential_update_failed" }, { status: 500 });
+    return NextResponse.json({ ok: true, status, server_time: now }, { headers: { "Cache-Control": "no-store" } });
   }
   if (body.action === "ack" && typeof body.status === "string") {
     const id = request.headers.get("x-command-id") || "";
@@ -47,10 +52,18 @@ export async function POST(request: Request) {
 export async function GET(request: Request) {
   const auth = await authenticate(request);
   if (!auth) return NextResponse.json({error:"unauthorized"},{status:401});
-  const {data,error} = await auth.supabase.from("host_agent_commands").select("id,command,payload")
-    .eq("host_id",auth.hostId).eq("status","pending").order("created_at",{ascending:true}).limit(10);
-  if (error) return NextResponse.json({error:"poll_failed"},{status:500});
-  const ids = (data || []).map(x=>x.id);
-  if (ids.length) await auth.supabase.from("host_agent_commands").update({status:"delivered",delivered_at:new Date().toISOString()}).in("id",ids).eq("host_id",auth.hostId);
-  return NextResponse.json({commands:data || [],poll_after_seconds:5});
+  const retryBefore = new Date(Date.now() - 45000).toISOString();
+  const { data, error } = await auth.supabase.from("host_agent_commands").select("id,command,payload")
+    .eq("host_id", auth.hostId)
+    .or("status.eq.pending,and(status.eq.delivered,delivered_at.lt." + retryBefore + ")")
+    .order("created_at", { ascending: true }).limit(10);
+  if (error) return NextResponse.json({ error: "poll_failed" }, { status: 500 });
+  const ids = (data || []).map(x => x.id);
+  if (ids.length) {
+    const { error: deliveryError } = await auth.supabase.from("host_agent_commands")
+      .update({ status: "delivered", delivered_at: new Date().toISOString() })
+      .in("id", ids).eq("host_id", auth.hostId);
+    if (deliveryError) return NextResponse.json({ error: "command_delivery_failed" }, { status: 500 });
+  }
+  return NextResponse.json({ commands: data || [], poll_after_seconds: 5 }, { headers: { "Cache-Control": "no-store" } });
 }
