@@ -1,0 +1,4 @@
+{
+  "games_root": "/srv/skyhub/games",
+  "registry": "/etc/skyhub/games.json"
+}
