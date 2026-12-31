@@ -25,10 +25,11 @@ export function amountToCents(value: unknown) {
   return Math.round(amount * 100);
 }
 export async function syncMercadoPagoPayment(payment: {
-  id?: number | string; status?: string | null; status_detail?: string | null;
+  id?: number | string; live_mode?: boolean; status?: string | null; status_detail?: string | null;
   transaction_amount?: number | null; external_reference?: string | null; payment_method_id?: string | null;
 }) {
   if (!payment.id || !payment.external_reference || !payment.status) throw new Error("INCOMPLETE_MERCADOPAGO_PAYMENT");
+  if (payment.live_mode !== true) throw new Error("MERCADOPAGO_TEST_PAYMENT_REJECTED");
   const cents = amountToCents(payment.transaction_amount);
   const service = getSupabaseServiceClient();
   const eventId = `mp:${payment.id}:${payment.status}:${payment.status_detail || "none"}`;
