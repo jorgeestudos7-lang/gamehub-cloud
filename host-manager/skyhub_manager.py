@@ -1,186 +1,260 @@
 #!/usr/bin/env python3
-"""Sky Hub Host Manager — native CachyOS desktop control panel."""
+"""Sky Hub Host Manager: native CachyOS administration desktop."""
 from __future__ import annotations
-import json, sqlite3, subprocess, sys
+import json, os, shutil, sqlite3, subprocess, sys, time
 from pathlib import Path
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QFormLayout, QLineEdit, QPushButton, QLabel, QTabWidget, QMessageBox, QPlainTextEdit)
+    QFormLayout, QLineEdit, QPushButton, QLabel, QTabWidget, QMessageBox, QPlainTextEdit,
+    QTableWidget, QTableWidgetItem, QHeaderView, QDialog, QDialogButtonBox, QSpinBox,
+    QCheckBox, QGroupBox)
 from supabase import create_client
 import keyring
+try:
+    import psutil
+except ImportError:
+    psutil = None
 
-APP_DIR = Path.home() / ".local" / "share" / "skyhub-manager"
-DB_PATH = APP_DIR / "manager.sqlite3"
+APP_DIR = Path.home()/".local"/"share"/"skyhub-manager"
+DB_PATH = APP_DIR/"manager.sqlite3"
+REGISTRY_PATH = APP_DIR/"games.json"
 SERVICE = "skyhub-communication.service"
 KEYRING_SERVICE = "skyhub-manager"
 
 
-class LocalStore:
-    """SQLite stores non-secret settings and a small local audit trail only."""
+class Store:
     def __init__(self):
         APP_DIR.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(DB_PATH)
+        self.db=sqlite3.connect(DB_PATH)
         self.db.execute("PRAGMA journal_mode=WAL")
-        self.db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-        self.db.execute("CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, event TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,event TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS games(
+          game_id TEXT PRIMARY KEY,title TEXT NOT NULL,executable TEXT NOT NULL,working_directory TEXT NOT NULL,
+          args_json TEXT NOT NULL DEFAULT '[]',enabled INTEGER NOT NULL DEFAULT 0,updated_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
         self.db.commit()
+    def get(self,k,d=""):
+        r=self.db.execute("SELECT value FROM settings WHERE key=?",(k,)).fetchone(); return r[0] if r else d
+    def set(self,k,v):
+        self.db.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(k,v)); self.db.commit()
+    def log(self,e):
+        self.db.execute("INSERT INTO audit(event) VALUES(?)",(e,)); self.db.commit()
+    def games(self): return self.db.execute("SELECT game_id,title,executable,working_directory,args_json,enabled FROM games ORDER BY title").fetchall()
 
-    def get(self, key, default=""):
-        row = self.db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
-        return row[0] if row else default
 
-    def set(self, key, value):
-        self.db.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
-        self.db.commit()
-
-    def log(self, event):
-        self.db.execute("INSERT INTO audit(event) VALUES(?)", (event,))
-        self.db.commit()
+class GameDialog(QDialog):
+    def __init__(self,parent=None,game=None):
+        super().__init__(parent); self.setWindowTitle("Perfil de jogo"); self.resize(520,300)
+        form=QFormLayout(self)
+        self.gid=QLineEdit(game[0] if game else "")
+        self.title=QLineEdit(game[1] if game else "")
+        self.exe=QLineEdit(game[2] if game else "")
+        self.cwd=QLineEdit(game[3] if game else "")
+        self.args=QLineEdit(game[4] if game else "[]")
+        self.enabled=QCheckBox("Perfil habilitado"); self.enabled.setChecked(bool(game[5]) if game else False)
+        form.addRow("ID interno",self.gid); form.addRow("Nome",self.title); form.addRow("Executável absoluto",self.exe)
+        form.addRow("Diretório de trabalho",self.cwd); form.addRow("Argumentos JSON",self.args); form.addRow("",self.enabled)
+        buttons=QDialogButtonBox(QDialogButtonBox.Save|QDialogButtonBox.Cancel); buttons.accepted.connect(self.accept); buttons.rejected.connect(self.reject); form.addRow(buttons)
+    def value(self):
+        try: args=json.loads(self.args.text())
+        except Exception: raise ValueError("Argumentos devem ser uma lista JSON válida.")
+        if not isinstance(args,list) or not all(isinstance(x,str) for x in args): raise ValueError("Argumentos devem ser uma lista JSON de textos.")
+        gid=self.gid.text().strip()
+        if not gid or len(gid)>80 or not all(c.isalnum() or c in "-_" for c in gid): raise ValueError("ID inválido: use letras, números, hífen e sublinhado.")
+        if not self.title.text().strip() or not self.exe.text().startswith("/") or not self.cwd.text().startswith("/"): raise ValueError("Informe nome e caminhos absolutos.")
+        return (gid,self.title.text().strip(),self.exe.text().strip(),self.cwd.text().strip(),json.dumps(args),int(self.enabled.isChecked()))
 
 
 class Manager(QMainWindow):
     def __init__(self):
-        super().__init__()
-        self.store = LocalStore()
-        self.client = None
-        self.user = None
-        self.setWindowTitle("Sky Hub • Gerenciador do Host")
-        self.resize(1040, 700)
+        super().__init__(); self.store=Store(); self.client=None; self.user=None
+        self.setWindowTitle("Sky Hub Host Manager"); self.resize(1180,780)
         self.setStyleSheet("""
-            QMainWindow,QWidget { background:#101722; color:#e8eef7; font-size:14px; }
-            QLineEdit,QPlainTextEdit { background:#192536; border:1px solid #34445a; border-radius:7px; padding:9px; color:#fff; }
-            QPushButton { background:#2563eb; border:0; border-radius:7px; padding:10px 16px; color:white; font-weight:600; }
-            QPushButton:hover { background:#1d4ed8; }
-            QLabel#muted { color:#9aaabd; }
-            QTabWidget::pane { border:1px solid #2b3b50; border-radius:8px; }
-            QTabBar::tab { background:#192536; padding:12px 18px; margin:2px; }
-            QTabBar::tab:selected { background:#25446b; }
+        QMainWindow,QWidget{background:#101722;color:#e8eef7;font-size:13px}
+        QLineEdit,QPlainTextEdit,QTableWidget,QSpinBox{background:#192536;border:1px solid #34445a;border-radius:6px;padding:7px;color:#fff}
+        QPushButton{background:#2563eb;border:0;border-radius:7px;padding:9px 14px;color:white;font-weight:600}
+        QPushButton:hover{background:#1d4ed8} QPushButton:disabled{background:#435064;color:#aab4c2}
+        QTabWidget::pane{border:1px solid #2b3b50;border-radius:8px}
+        QTabBar::tab{background:#192536;padding:12px 18px;margin:2px}
+        QTabBar::tab:selected{background:#25446b}
+        QHeaderView::section{background:#243449;color:#e8eef7;padding:7px;border:0}
+        QGroupBox{border:1px solid #34445a;border-radius:8px;margin-top:12px;padding:12px}
+        QGroupBox::title{subcontrol-origin:margin;left:10px;padding:0 5px}
         """)
-        self.tabs = QTabWidget()
-        self.setCentralWidget(self.tabs)
-        self.build_connection_tab()
-        self.build_settings_tab()
-        self.build_audit_tab()
-        self.refresh_service_state()
+        self.tabs=QTabWidget(); self.setCentralWidget(self.tabs)
+        self.build_overview(); self.build_communication(); self.build_games(); self.build_sessions(); self.build_settings(); self.build_audit()
+        self.timer=QTimer(self); self.timer.timeout.connect(self.refresh_overview); self.timer.start(5000)
+        self.refresh_overview(); self.refresh_games(); self.refresh_audit()
 
-    def build_connection_tab(self):
-        page = QWidget(); layout = QVBoxLayout(page); layout.setSpacing(16)
-        layout.addWidget(QLabel("<h1>Central de Comunicação</h1>"))
-        self.state = QLabel("Verificando serviço local…"); self.state.setObjectName("muted")
-        layout.addWidget(self.state)
-        self.details = QLabel("O gerenciador controla o serviço local de comunicação do host.")
-        layout.addWidget(self.details)
-        buttons = QHBoxLayout()
-        self.start_btn = QPushButton("Iniciar comunicação")
-        self.stop_btn = QPushButton("Encerrar comunicação")
-        self.start_btn.clicked.connect(lambda: self.service_action("start"))
-        self.stop_btn.clicked.connect(lambda: self.service_action("stop"))
-        buttons.addWidget(self.start_btn); buttons.addWidget(self.stop_btn); buttons.addStretch()
-        layout.addLayout(buttons)
-        self.login_status = QLabel("Autenticação: não conectada")
-        layout.addWidget(self.login_status)
-        layout.addStretch()
-        self.tabs.addTab(page, "Comunicação")
-
-    def build_settings_tab(self):
-        page = QWidget(); layout = QVBoxLayout(page)
-        layout.addWidget(QLabel("<h1>Configurações do host</h1>"))
-        form = QFormLayout()
-        self.url = QLineEdit(self.store.get("supabase_url"))
-        self.anon = QLineEdit(self.store.get("supabase_anon_key")); self.anon.setEchoMode(QLineEdit.Password)
-        self.host_name = QLineEdit(self.store.get("host_name", "skyhub-host-01"))
-        self.url.setPlaceholderText("https://seu-projeto.supabase.co")
-        self.anon.setPlaceholderText("Chave publishable/anon do Supabase")
-        form.addRow("URL Supabase", self.url); form.addRow("Chave pública", self.anon); form.addRow("Nome deste host", self.host_name)
-        layout.addLayout(form)
-        save = QPushButton("Salvar configurações locais"); save.clicked.connect(self.save_settings)
-        layout.addWidget(save)
-        layout.addWidget(QLabel("<h2>Autenticação administrativa</h2>"))
-        self.email = QLineEdit(); self.email.setPlaceholderText("E-mail do administrador")
-        self.password = QLineEdit(); self.password.setPlaceholderText("Senha da conta"); self.password.setEchoMode(QLineEdit.Password)
-        layout.addWidget(self.email); layout.addWidget(self.password)
-        login = QPushButton("Entrar com e-mail"); login.clicked.connect(self.login)
-        logout = QPushButton("Sair"); logout.clicked.connect(self.logout)
-        row=QHBoxLayout(); row.addWidget(login); row.addWidget(logout); layout.addLayout(row)
-        layout.addWidget(QLabel("A autenticação é validada no Supabase. A senha não é gravada. O token de renovação, quando emitido, fica no chaveiro seguro do sistema."))
-        layout.addStretch()
-        self.tabs.addTab(page, "Configurações")
-
-    def build_audit_tab(self):
-        page=QWidget(); layout=QVBoxLayout(page)
-        layout.addWidget(QLabel("<h1>Histórico local</h1>"))
-        self.audit=QPlainTextEdit(); self.audit.setReadOnly(True); layout.addWidget(self.audit)
-        self.tabs.addTab(page,"Atividades")
-        self.refresh_audit()
-
+    def heading(self,text):
+        l=QLabel("<h1>"+text+"</h1>"); return l
+    def build_overview(self):
+        p=QWidget(); v=QVBoxLayout(p); v.addWidget(self.heading("Visão geral do host"))
+        self.host_summary=QLabel("Carregando informações…"); self.host_summary.setStyleSheet("font-size:18px;padding:12px")
+        v.addWidget(self.host_summary)
+        self.metrics=QLabel(); self.metrics.setStyleSheet("font-size:15px;padding:16px;background:#192536;border-radius:8px")
+        v.addWidget(self.metrics)
+        self.overview_auth=QLabel("Administrador: não autenticado"); v.addWidget(self.overview_auth); v.addStretch()
+        self.tabs.addTab(p,"Visão geral")
+    def build_communication(self):
+        p=QWidget(); v=QVBoxLayout(p); v.addWidget(self.heading("Central de Comunicação"))
+        self.comm_state=QLabel("Verificando serviço…"); self.comm_state.setStyleSheet("font-size:22px;font-weight:700;padding:16px")
+        v.addWidget(self.comm_state)
+        v.addWidget(QLabel("Controle do serviço local systemd. O daemon remoto ainda precisa ser instalado e pareado para conectar à Vercel."))
+        row=QHBoxLayout(); self.start_btn=QPushButton("Iniciar comunicação"); self.stop_btn=QPushButton("Encerrar comunicação")
+        self.start_btn.clicked.connect(lambda:self.service_action("start")); self.stop_btn.clicked.connect(lambda:self.service_action("stop"))
+        row.addWidget(self.start_btn); row.addWidget(self.stop_btn); row.addStretch(); v.addLayout(row)
+        self.comm_info=QLabel("Estado local não significa, por si só, que o host esteja conectado à nuvem."); v.addWidget(self.comm_info)
+        v.addStretch(); self.tabs.addTab(p,"Comunicação")
+    def build_games(self):
+        p=QWidget(); v=QVBoxLayout(p); v.addWidget(self.heading("Biblioteca local de jogos"))
+        v.addWidget(QLabel("Cadastre perfis locais autorizados. O executável e o diretório precisam estar dentro da raiz de jogos configurada no host-agent."))
+        self.game_table=QTableWidget(0,5); self.game_table.setHorizontalHeaderLabels(["ID","Jogo","Executável","Ativo","Validação"])
+        self.game_table.horizontalHeader().setSectionResizeMode(2,QHeaderView.Stretch)
+        v.addWidget(self.game_table)
+        row=QHBoxLayout()
+        for label,fn in [("Adicionar",self.add_game),("Editar",self.edit_game),("Remover",self.delete_game),("Exportar games.json",self.export_games)]:
+            b=QPushButton(label); b.clicked.connect(fn); row.addWidget(b)
+        row.addStretch(); v.addLayout(row); self.tabs.addTab(p,"Jogos")
+    def build_sessions(self):
+        p=QWidget(); v=QVBoxLayout(p); v.addWidget(self.heading("Sessões na plataforma"))
+        v.addWidget(QLabel("Consulta de sessões no Supabase. Ações de encerramento e cobrança dependem da integração segura do agente e do backend."))
+        self.session_table=QTableWidget(0,6); self.session_table.setHorizontalHeaderLabels(["Solicitada","Jogador","Jogo","Estado","Host","Início"])
+        self.session_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); v.addWidget(self.session_table)
+        b=QPushButton("Atualizar sessões"); b.clicked.connect(self.refresh_sessions); v.addWidget(b,alignment=Qt.AlignLeft)
+        self.tabs.addTab(p,"Sessões")
+    def build_settings(self):
+        p=QWidget(); v=QVBoxLayout(p); v.addWidget(self.heading("Configurações e autenticação"))
+        form=QFormLayout()
+        self.url=QLineEdit(self.store.get("supabase_url")); self.key=QLineEdit(self.store.get("supabase_anon_key")); self.key.setEchoMode(QLineEdit.Password)
+        self.host=QLineEdit(self.store.get("host_name","skyhub-host-01")); self.root=QLineEdit(self.store.get("games_root","/srv/skyhub/games"))
+        form.addRow("URL Supabase",self.url); form.addRow("Chave publishable",self.key); form.addRow("Identificação do host",self.host); form.addRow("Raiz dos jogos",self.root); v.addLayout(form)
+        save=QPushButton("Salvar configurações"); save.clicked.connect(self.save_settings); v.addWidget(save,alignment=Qt.AlignLeft)
+        v.addWidget(QLabel("<h2>Conta administrativa</h2>"))
+        self.email=QLineEdit(); self.email.setPlaceholderText("E-mail"); self.password=QLineEdit(); self.password.setPlaceholderText("Senha"); self.password.setEchoMode(QLineEdit.Password)
+        v.addWidget(self.email); v.addWidget(self.password)
+        row=QHBoxLayout(); login=QPushButton("Entrar"); login.clicked.connect(self.login); logout=QPushButton("Sair"); logout.clicked.connect(self.logout)
+        row.addWidget(login); row.addWidget(logout); row.addStretch(); v.addLayout(row)
+        self.auth_status=QLabel("Não autenticado"); v.addWidget(self.auth_status)
+        v.addWidget(QLabel("A senha nunca é salva. O login exige app_metadata.role=admin. Use somente chave publishable/anon, nunca service_role."))
+        v.addStretch(); self.tabs.addTab(p,"Configurações")
+    def build_audit(self):
+        p=QWidget(); v=QVBoxLayout(p); v.addWidget(self.heading("Histórico e auditoria"))
+        self.audit=QPlainTextEdit(); self.audit.setReadOnly(True); v.addWidget(self.audit); self.tabs.addTab(p,"Atividades")
     def save_settings(self):
-        self.store.set("supabase_url", self.url.text().strip())
-        self.store.set("supabase_anon_key", self.anon.text().strip())
-        self.store.set("host_name", self.host_name.text().strip())
-        self.store.log("Configurações locais atualizadas")
-        QMessageBox.information(self,"Salvo","Configurações salvas no banco local SQLite.")
-
+        for k,w in [("supabase_url",self.url),("supabase_anon_key",self.key),("host_name",self.host),("games_root",self.root)]: self.store.set(k,w.text().strip())
+        self.store.log("Configurações locais atualizadas"); self.refresh_audit()
+        QMessageBox.information(self,"Salvo","Configurações gravadas no SQLite local.")
     def login(self):
-        url=self.url.text().strip(); key=self.anon.text().strip()
-        if not url or not key or not self.email.text().strip() or not self.password.text():
-            QMessageBox.warning(self,"Dados necessários","Informe URL, chave pública, e-mail e senha."); return
+        if not all([self.url.text().strip(),self.key.text().strip(),self.email.text().strip(),self.password.text()]):
+            QMessageBox.warning(self,"Dados necessários","Preencha URL, chave pública, e-mail e senha."); return
         try:
-            self.client=create_client(url,key)
+            self.client=create_client(self.url.text().strip(),self.key.text().strip())
             result=self.client.auth.sign_in_with_password({"email":self.email.text().strip(),"password":self.password.text()})
-            user=result.user
-            metadata=getattr(user,"app_metadata",{}) or {}
-            if metadata.get("role") != "admin":
-                self.client.auth.sign_out(); raise RuntimeError("Esta conta não possui a função administrativa.")
-            if result.session and result.session.refresh_token:
-                keyring.set_password(KEYRING_SERVICE,"refresh_token",result.session.refresh_token)
-            self.user=user
-            self.login_status.setText("Autenticado: "+(user.email or "administrador"))
-            self.store.log("Login administrativo: "+(user.email or "e-mail não informado"))
-            self.refresh_audit()
-            QMessageBox.information(self,"Autenticado","Acesso administrativo confirmado.")
-        except Exception as exc:
-            QMessageBox.critical(self,"Falha na autenticação",str(exc))
-
+            if (getattr(result.user,"app_metadata",{}) or {}).get("role")!="admin":
+                self.client.auth.sign_out(); self.client=None; raise RuntimeError("A conta não possui permissão administrativa.")
+            self.user=result.user
+            try:
+                if result.session and result.session.refresh_token: keyring.set_password(KEYRING_SERVICE,"refresh_token",result.session.refresh_token)
+            except Exception: pass
+            self.password.clear(); self.auth_status.setText("Autenticado: "+(self.user.email or "administrador"))
+            self.overview_auth.setText("Administrador: "+(self.user.email or "autenticado"))
+            self.store.log("Login administrativo: "+(self.user.email or "sem e-mail")); self.refresh_audit(); self.refresh_sessions()
+            QMessageBox.information(self,"Acesso autorizado","Login administrativo realizado.")
+        except Exception as e: QMessageBox.critical(self,"Falha no login",str(e))
     def logout(self):
         try:
             if self.client: self.client.auth.sign_out()
         except Exception: pass
-        keyring.delete_password(KEYRING_SERVICE,"refresh_token") if keyring.get_password(KEYRING_SERVICE,"refresh_token") else None
-        self.client=None; self.user=None
-        self.login_status.setText("Autenticação: não conectada")
+        try: keyring.delete_password(KEYRING_SERVICE,"refresh_token")
+        except Exception: pass
+        self.client=None; self.user=None; self.auth_status.setText("Não autenticado"); self.overview_auth.setText("Administrador: não autenticado")
         self.store.log("Logout administrativo"); self.refresh_audit()
-
-    def service_action(self, action):
+    def service_action(self,action):
         if not self.user:
-            QMessageBox.warning(self,"Autenticação necessária","Entre com uma conta administradora antes de controlar a comunicação."); return
-        # Only controls the dedicated unprivileged user service; never invokes a shell or sudo.
+            QMessageBox.warning(self,"Autenticação necessária","Entre como administrador antes de controlar o serviço."); return
+        if action=="stop" and QMessageBox.question(self,"Confirmar desconexão","Deseja encerrar o serviço local de comunicação?")!=QMessageBox.Yes: return
         try:
-            result=subprocess.run(["systemctl","--user",action,SERVICE],capture_output=True,text=True,timeout=15,check=False)
-            if result.returncode:
-                raise RuntimeError((result.stderr or result.stdout or "Serviço não instalado.").strip())
-            self.store.log("Solicitado systemctl --user "+action+" "+SERVICE)
-            self.refresh_service_state(); self.refresh_audit()
-        except Exception as exc:
-            QMessageBox.warning(self,"Não foi possível alterar a conexão",f"{exc}\n\nO serviço de comunicação precisa ser instalado e configurado antes de poder ser iniciado.")
-
-    def refresh_service_state(self):
+            r=subprocess.run(["systemctl","--user",action,SERVICE],capture_output=True,text=True,timeout=15,check=False)
+            if r.returncode: raise RuntimeError((r.stderr or r.stdout or "Serviço não disponível").strip())
+            self.store.log("systemctl --user "+action+" "+SERVICE); self.refresh_overview(); self.refresh_audit()
+        except Exception as e: QMessageBox.warning(self,"Falha no serviço",str(e)+"\nConfirme se o daemon foi instalado.")
+    def service_active(self):
         try:
-            r=subprocess.run(["systemctl","--user","is-active",SERVICE],capture_output=True,text=True,timeout=5,check=False)
-            active=r.stdout.strip()=="active"
-            self.state.setText("● Comunicação local ativa" if active else "○ Comunicação local parada")
-            self.state.setStyleSheet("color:#4ade80;font-size:20px;font-weight:600" if active else "color:#fbbf24;font-size:20px;font-weight:600")
-            self.stop_btn.setEnabled(active); self.start_btn.setEnabled(not active)
-        except Exception:
-            self.state.setText("Estado do serviço indisponível")
-
+            r=subprocess.run(["systemctl","--user","is-active",SERVICE],capture_output=True,text=True,timeout=4,check=False)
+            return r.stdout.strip()=="active"
+        except Exception: return False
+    def refresh_overview(self):
+        active=self.service_active()
+        self.comm_state.setText("● Serviço local ativo" if active else "○ Serviço local parado")
+        self.comm_state.setStyleSheet("font-size:22px;font-weight:700;padding:16px;color:" + ("#4ade80" if active else "#fbbf24"))
+        self.start_btn.setEnabled(not active); self.stop_btn.setEnabled(active)
+        self.host_summary.setText("Host: "+self.store.get("host_name","skyhub-host-01")+"    •    CachyOS/Linux")
+        if psutil:
+            cpu=psutil.cpu_percent(interval=None); mem=psutil.virtual_memory(); disk=psutil.disk_usage("/")
+            self.metrics.setText(f"CPU: {cpu:.0f}%     RAM: {mem.percent:.0f}% ({mem.used//(1024**3)} / {mem.total//(1024**3)} GB)     Disco /: {disk.percent:.0f}%")
+        else: self.metrics.setText("Instale psutil para exibir métricas de CPU, RAM e disco.")
+    def refresh_games(self):
+        games=self.store.games(); self.game_table.setRowCount(len(games)); root=Path(self.store.get("games_root","/srv/skyhub/games")).resolve()
+        for i,g in enumerate(games):
+            gid,title,exe,cwd,args,enabled=g
+            for j,val in enumerate([gid,title,exe,"Sim" if enabled else "Não"]): self.game_table.setItem(i,j,QTableWidgetItem(str(val)))
+            valid=False
+            try: valid=Path(exe).resolve().is_relative_to(root) and Path(exe).is_file() and os.access(exe,os.X_OK) and Path(cwd).resolve().is_relative_to(root) and Path(cwd).is_dir()
+            except Exception: pass
+            self.game_table.setItem(i,4,QTableWidgetItem("Pronto" if valid and enabled else ("Desabilitado" if not enabled else "Revisar caminhos/permissões")))
+    def selected_game(self):
+        row=self.game_table.currentRow()
+        if row<0: return None
+        gid=self.game_table.item(row,0).text()
+        return next((g for g in self.store.games() if g[0]==gid),None)
+    def add_game(self):
+        d=GameDialog(self)
+        if d.exec()==QDialog.Accepted:
+            try:
+                g=d.value(); self.store.db.execute("INSERT INTO games(game_id,title,executable,working_directory,args_json,enabled) VALUES(?,?,?,?,?,?)",g); self.store.db.commit()
+                self.store.log("Perfil de jogo criado: "+g[0]); self.refresh_games(); self.refresh_audit()
+            except Exception as e: QMessageBox.warning(self,"Não foi possível salvar",str(e))
+    def edit_game(self):
+        g=self.selected_game()
+        if not g: QMessageBox.information(self,"Selecione","Selecione um jogo."); return
+        d=GameDialog(self,g)
+        if d.exec()==QDialog.Accepted:
+            try:
+                n=d.value(); self.store.db.execute("UPDATE games SET game_id=?,title=?,executable=?,working_directory=?,args_json=?,enabled=?,updated_at=CURRENT_TIMESTAMP WHERE game_id=?",(*n,g[0])); self.store.db.commit()
+                self.store.log("Perfil de jogo atualizado: "+g[0]); self.refresh_games(); self.refresh_audit()
+            except Exception as e: QMessageBox.warning(self,"Erro",str(e))
+    def delete_game(self):
+        g=self.selected_game()
+        if g and QMessageBox.question(self,"Remover perfil","Remover "+g[1]+" da configuração local?")==QMessageBox.Yes:
+            self.store.db.execute("DELETE FROM games WHERE game_id=?",(g[0],)); self.store.db.commit(); self.store.log("Perfil removido: "+g[0]); self.refresh_games(); self.refresh_audit()
+    def export_games(self):
+        root=Path(self.store.get("games_root","/srv/skyhub/games")).resolve(); games={}
+        for gid,title,exe,cwd,args,enabled in self.store.games():
+            try: parsed=json.loads(args)
+            except Exception: parsed=[]
+            games[gid]={"enabled":bool(enabled),"executable":exe,"args":parsed,"working_directory":cwd,"title":title}
+        REGISTRY_PATH.write_text(json.dumps({"games_root":str(root),"games":games},indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
+        self.store.log("Registro local exportado para "+str(REGISTRY_PATH)); self.refresh_audit()
+        QMessageBox.information(self,"Exportado","Arquivo criado em:\n"+str(REGISTRY_PATH)+"\n\nCopie-o para o caminho configurado pelo agente após revisar as permissões.")
+    def refresh_sessions(self):
+        if not self.client or not self.user: return
+        try:
+            sessions=self.client.table("game_sessions").select("id,user_id,game_id,host_id,status,requested_at,started_at").order("requested_at",desc=True).limit(100).execute().data or []
+            uids=list({x["user_id"] for x in sessions if x.get("user_id")}); gids=list({x["game_id"] for x in sessions if x.get("game_id")})
+            users={x["id"]:x for x in (self.client.table("profiles").select("id,email,display_name").in_("id",uids).execute().data or [])} if uids else {}
+            games={x["id"]:x for x in (self.client.table("games").select("id,title").in_("id",gids).execute().data or [])} if gids else {}
+            self.session_table.setRowCount(len(sessions))
+            for i,s in enumerate(sessions):
+                u=users.get(s.get("user_id"),{}); g=games.get(s.get("game_id"),{})
+                vals=[s.get("requested_at",""),u.get("email") or u.get("display_name",""),g.get("title",""),s.get("status",""),s.get("host_id",""),s.get("started_at","")]
+                for j,val in enumerate(vals): self.session_table.setItem(i,j,QTableWidgetItem(str(val or "")))
+        except Exception as e: QMessageBox.warning(self,"Consulta de sessões",str(e))
     def refresh_audit(self):
-        rows=self.store.db.execute("SELECT created_at,event FROM audit ORDER BY id DESC LIMIT 100").fetchall()
-        self.audit.setPlainText("\n".join(f"[{when}] {event}" for when,event in rows))
+        rows=self.store.db.execute("SELECT created_at,event FROM audit ORDER BY id DESC LIMIT 200").fetchall()
+        self.audit.setPlainText("\n".join(f"[{a}] {b}" for a,b in rows))
 
 
 def main():
-    app=QApplication(sys.argv)
-    window=Manager(); window.show()
-    sys.exit(app.exec())
-
+    app=QApplication(sys.argv); w=Manager(); w.show(); sys.exit(app.exec())
 if __name__=="__main__": main()
