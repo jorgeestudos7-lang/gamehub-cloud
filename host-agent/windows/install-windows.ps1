@@ -17,6 +17,7 @@ New-Item -ItemType Directory -Path $games -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $src "skyhub-agent.ps1") -Destination (Join-Path $dst "skyhub-agent.ps1") -Force
 if(-not(Test-Path (Join-Path $dst "agent.json"))){@{games_root=$games;registry=(Join-Path $dst "games.json")}|ConvertTo-Json|Set-Content (Join-Path $dst "agent.json") -Encoding UTF8}
 if(-not(Test-Path (Join-Path $dst "games.json"))){@{games=@{}}|ConvertTo-Json -Depth 5|Set-Content (Join-Path $dst "games.json") -Encoding UTF8}
+icacls (Join-Path $dst "games.json") /grant "BUILTIN\Users:M" | Out-Null
 $acl=Get-Acl $dst;$acl.SetAccessRuleProtection($true,$false)
 $sys=New-Object Security.AccessControl.FileSystemAccessRule("SYSTEM","FullControl","ContainerInherit,ObjectInherit","None","Allow")
 $adm=New-Object Security.AccessControl.FileSystemAccessRule("BUILTIN\Administrators","FullControl","ContainerInherit,ObjectInherit","None","Allow")
