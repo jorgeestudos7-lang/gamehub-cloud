@@ -246,9 +246,7 @@ class Manager(tk.Tk):
         running=bool(self.worker and self.worker.poll() is None)
         label="● Host em execução" if running else "● Host parado / aguardando início"
         self.status.configure(text=label);self.stream_info.configure(text=label)
-        self.home_info.configure(text=f"Servidor: {self.config_data.get('cloud_url','não configurado')}
-Jogos locais: {len(self.games)}
-Agente de streaming: {'em execução' if running else 'parado'}")
+        self.home_info.configure(text=f"Servidor: {self.config_data.get('cloud_url','não configurado')}\nJogos locais: {len(self.games)}\nAgente de streaming: {'em execução' if running else 'parado'}")
 
 if __name__=="__main__":
     if "--worker" in sys.argv:
