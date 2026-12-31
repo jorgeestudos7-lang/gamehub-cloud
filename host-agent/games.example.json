@@ -1,0 +1,10 @@
+{
+  "games": {
+    "example-game": {
+      "enabled": false,
+      "executable": "/srv/skyhub/games/example-game/bin/game",
+      "args": [],
+      "working_directory": "/srv/skyhub/games/example-game"
+    }
+  }
+}
