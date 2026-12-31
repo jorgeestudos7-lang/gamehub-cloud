@@ -74,7 +74,7 @@ class DesktopAudioTrack(AudioStreamTrack):
         else: data=np.zeros((960,2),dtype=np.float32)
         pcm=np.clip(data,-1,1)
         pcm=(pcm*32767).astype(np.int16).T.copy()
-        frame=av.AudioFrame.from_ndarray(pcm,format="s16",layout="stereo")
+        frame=av.AudioFrame.from_ndarray(pcm,format="s16p",layout="stereo")
         frame.sample_rate=48000; frame.pts=pts; frame.time_base=time_base
         return frame
     def stop(self):
