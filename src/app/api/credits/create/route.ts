@@ -20,6 +20,8 @@ type RivooResponse = {
     externalId?: string;
   };
   id?: string;
+  status?: string;
+  paymentStatus?: string;
   brCode?: string;
   brCodeBase64?: string;
   expiresAt?: string;
