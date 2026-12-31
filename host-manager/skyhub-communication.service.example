@@ -1,0 +1,18 @@
+[Unit]
+Description=Sky Hub outbound communication agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/skyhub/communication/skyhub-communication
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=%h/.local/share/skyhub-manager
+
+[Install]
+WantedBy=default.target
