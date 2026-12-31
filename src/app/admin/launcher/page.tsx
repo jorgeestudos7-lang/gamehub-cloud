@@ -88,12 +88,17 @@ export default function LauncherAdminPage() {
   async function stopSession(session: Session) {
     if (!window.confirm("Solicitar encerramento da sessão de " + (session.profiles?.display_name || session.profiles?.email || "jogador") + "?")) return;
     setBusy(true); setMessage("");
-    const { error } = await supabase.rpc("admin_stop_game_session", {
-      p_session_id: session.id, p_reason: "Encerrada pelo administrador no Launcher",
-    });
-    setBusy(false);
-    if (error) setMessage("Não foi possível encerrar: " + error.message);
-    else setMessage("Encerramento solicitado. O host deverá confirmar e finalizar o processo.");
+    try {
+      const response = await fetch("/api/admin/sessions/" + session.id + "/stop", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "Encerrada pelo administrador no Launcher" }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Falha ao enviar comando ao host.");
+      setMessage(result.command_queued ? "Comando de encerramento enviado ao host. Aguardando confirmação do agente." : "Sessão atualizada; não há host atribuído para receber o comando.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Não foi possível encerrar a sessão.");
+    } finally { setBusy(false); }
     await refresh();
   }
 
