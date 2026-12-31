@@ -36,7 +36,7 @@ export async function syncMercadoPagoPayment(payment: {
     p_event_id: eventId, p_provider_payment_id: String(payment.id),
     p_external_id: payment.external_reference, p_amount_cents: cents,
     p_status: payment.status, p_status_detail: payment.status_detail || "",
-    p_payment_method: payment.payment_method_id || "",
+    p_payment_method: payment.payment_method_id === "pix" ? "pix" : payment.payment_method_id ? "credit_card" : "",
   });
   if (error) throw new Error(`MERCADOPAGO_DATABASE_SYNC_FAILED: ${error.message}`);
 }
