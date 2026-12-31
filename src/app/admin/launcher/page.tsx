@@ -157,7 +157,7 @@ export default function LauncherAdminPage() {
     <section className="admin-single-panel">
       <span className="admin-eyebrow">INFRAESTRUTURA CACHYOS</span><h2>Hosts registrados</h2>
       <p>Os hosts cadastrados acima passam a reportar presença quando o agente autenticado é iniciado no CachyOS.</p>
-      {hosts.length === 0 ? <p className="admin-hint">Nenhum host reportou presença ao Supabase.</p> : <div className="admin-user-list">{hosts.map(h => <article key={h.id}><div><strong>{h.name}</strong><span>Último heartbeat: {h.last_heartbeat_at ? new Date(h.last_heartbeat_at).toLocaleString("pt-BR") : "Nunca"}</span></div><span className="admin-role">{h.status}</span></article>)}</div>}
+      {hosts.length === 0 ? <p className="admin-hint">Nenhum host reportou presença ao Supabase.</p> : <div className="admin-user-list">{hosts.map(h => <article key={h.id}><div><strong>{h.name}</strong><span>Último heartbeat: {h.last_heartbeat_at ? new Date(h.last_heartbeat_at).toLocaleString("pt-BR") : "Nunca"}</span></div><span className="admin-role">{h.status === "maintenance" ? "maintenance" : h.last_heartbeat_at && Date.now() - Date.parse(h.last_heartbeat_at) < 45000 ? h.status : "offline"}</span></article>)}</div>}
     </section>
     {message && <p className="admin-message admin-global-message">{message}</p>}
     <footer className="admin-footnote">Operações administrativas protegidas por Supabase Auth, app_metadata.role e funções SQL com verificação de autorização.</footer>
