@@ -15,12 +15,7 @@ type CreditTransaction = { id: string; transaction_type: string; amount_cents: n
 type PlayerGame = { id: string; slug: string; title: string; description: string | null; genre: string | null; image_url: string | null; enabled: boolean };
 type PlayerSession = { id: string; status: string; requested_at: string; started_at: string | null; ended_at: string | null; queue_position: number | null; failure_reason: string | null; games?: { title: string } | { title: string }[] | null };
 
-const CREDIT_PACKAGES = [
-  { amount: 2000, label: "R$ 20", name: "Inicial", detail: "Para experimentar" },
-  { amount: 5000, label: "R$ 50", name: "Popular", detail: "Mais escolhido" },
-  { amount: 10000, label: "R$ 100", name: "Avançado", detail: "Mais tempo de jogo" },
-  { amount: 20000, label: "R$ 200", name: "Máximo", detail: "Para longas sessões" },
-];
+type CreditPackage = { amount_cents: number; name: string; detail: string; enabled: boolean; sort_order?: number };
 
 function money(cents: number | null | undefined) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format((Number(cents) || 0) / 100);
@@ -51,6 +46,8 @@ export default function AccountPage() {
   const [hourlyRateCents, setHourlyRateCents] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<"inicio" | "creditos" | "jogos" | "historico" | "perfil">("inicio");
   const [selectedAmount, setSelectedAmount] = useState(5000);
+  const [creditPackages, setCreditPackages] = useState<CreditPackage[]>([]);
+  const [pixCpf, setPixCpf] = useState("");
   const [payment, setPayment] = useState<CreditOrder | null>(null);
   const [busy, setBusy] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -83,7 +80,7 @@ export default function AccountPage() {
       supabase.from("credit_transactions").select("id,transaction_type,amount_cents,balance_after_cents,description,created_at").order("created_at", { ascending: false }).limit(30),
       supabase.from("game_sessions").select("id,status,requested_at,started_at,ended_at,queue_position,failure_reason,games(title)").order("requested_at", { ascending: false }).limit(20),
       supabase.from("games").select("id,slug,title,description,genre,image_url,enabled").eq("published", true).order("sort_order", { ascending: true }),
-      supabase.from("platform_settings").select("hourly_rate_cents").eq("id", true).maybeSingle(),
+      supabase.from("platform_settings").select("hourly_rate_cents,credit_packages").eq("id", true).maybeSingle(),
     ]);
     if (profileResult.data) {
       setProfile(profileResult.data as PlayerProfile);
@@ -97,7 +94,14 @@ export default function AccountPage() {
     if (transactionResult.data) setTransactions(transactionResult.data as CreditTransaction[]);
     if (sessionResult.data) setSessions(sessionResult.data as PlayerSession[]);
     if (gameResult.data) setGames(gameResult.data as PlayerGame[]);
-    if (!settingsResult.error) setHourlyRateCents(settingsResult.data?.hourly_rate_cents ?? null);
+    if (!settingsResult.error) {
+      setHourlyRateCents(settingsResult.data?.hourly_rate_cents ?? null);
+      const configured = Array.isArray(settingsResult.data?.credit_packages)
+        ? (settingsResult.data.credit_packages as CreditPackage[]).filter(item => item.enabled && Number.isInteger(item.amount_cents) && item.amount_cents >= 2000)
+        : [];
+      setCreditPackages(configured.sort((left, right) => (left.sort_order || 0) - (right.sort_order || 0)));
+      if (configured.length && !configured.some(item => item.amount_cents === selectedAmount)) setSelectedAmount(configured[0].amount_cents);
+    }
   }, [supabase, user]);
 
   useEffect(() => {
@@ -186,6 +190,25 @@ export default function AccountPage() {
     }
   }
 
+  async function buyPix() {
+    const cpf = pixCpf.replace(/\\D/g, "");
+    if (cpf.length !== 11) { setMessage("Informe um CPF válido com 11 números para gerar o Pix."); return; }
+    setBusy(true); setMessage("");
+    try {
+      const response = await fetch("/api/payments/pix", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amountCents: selectedAmount, cpf, idempotencyKey: crypto.randomUUID() }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.order) throw new Error(result.error || "Não foi possível gerar o Pix.");
+      setPayment(result.order as CreditOrder);
+      setMessage("Pix gerado! Escaneie o QR Code ou copie o código para pagar. A confirmação será automática.");
+      await loadDashboard();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Falha ao gerar o Pix. Tente novamente.");
+    } finally { setBusy(false); }
+  }
+
   async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!user) return;
@@ -244,16 +267,25 @@ export default function AccountPage() {
 
         {activeTab === "creditos" && <section className="player-content">
           <div className="player-section-heading"><div><span className="admin-eyebrow">CARTEIRA DIGITAL</span><h2>Adicionar créditos</h2><p>Escolha um pacote e conclua o pagamento no ambiente oficial e protegido do Mercado Pago.</p></div></div>
-          <div className="credit-package-grid">{CREDIT_PACKAGES.map(pack => <button type="button" key={pack.amount} className={selectedAmount === pack.amount ? "selected" : ""} onClick={() => setSelectedAmount(pack.amount)}><span>{pack.name}</span><strong>{pack.label}</strong><small>{pack.detail}</small><i>{pack.amount === 5000 ? "POPULAR" : pack.amount === 10000 ? "MAIS TEMPO" : "CRÉDITOS"}</i></button>)}</div>
-          <div className="credit-purchase-footer"><div><span>VOCÊ RECEBE</span><strong>{money(selectedAmount)} em créditos</strong><small>1 crédito equivale a R$ 1,00 de saldo na carteira.</small></div><div className="player-payment-actions"><button type="button" className="player-primary-button" onClick={() => void buyCredits()} disabled={busy}>{busy ? "Abrindo Mercado Pago..." : "Pagar com Mercado Pago"}</button></div></div>
+          <div className="credit-package-grid">{creditPackages.map(pack => <button type="button" key={pack.amount_cents} className={selectedAmount === pack.amount_cents ? "selected" : ""} onClick={() => setSelectedAmount(pack.amount_cents)}><span>{pack.name}</span><strong>{money(pack.amount_cents)}</strong><small>{pack.detail}</small><i>CRÉDITOS</i></button>)}</div>
+          {!creditPackages.length && <div className="player-empty">Nenhum pacote de créditos está disponível no momento. Entre em contato com o suporte.</div>}
+          <div className="credit-purchase-footer"><div><span>VOCÊ RECEBE</span><strong>{money(selectedAmount)} em créditos</strong><small>1 crédito equivale a R$ 1,00 de saldo na carteira.</small></div><div className="player-payment-actions"><button type="button" className="player-primary-button" onClick={() => void buyCredits()} disabled={busy || !creditPackages.length}>{busy ? "Abrindo Mercado Pago..." : "Outras formas de pagamento"}</button></div></div>
+          <div className="player-payment-card">
+            <div className="player-section-heading"><div><span className="admin-eyebrow">PIX INTEGRADO</span><h2>Pagar com Pix sem sair da Sky Hub</h2><p>Informe seu CPF para gerar um QR Code oficial do Mercado Pago nesta mesma tela.</p></div></div>
+            <label className="player-profile-form">CPF do pagador<input inputMode="numeric" autoComplete="off" maxLength={14} value={pixCpf} onChange={event => setPixCpf(event.target.value.replace(/\\D/g, "").slice(0,11))} placeholder="Somente números" /></label>
+            <button type="button" className="player-primary-button" onClick={() => void buyPix()} disabled={busy || !creditPackages.length}>{busy ? "Gerando Pix..." : "Gerar QR Code Pix"}</button>
+          </div>
           {activePayment && <div className="player-payment-card">
             <div className="player-section-heading"><div><span className="admin-eyebrow">PEDIDO {activePayment.id.slice(0,8).toUpperCase()}</span><h2>{activePayment.status === "paid" ? "Pagamento confirmado" : activePayment.status === "failed" ? "Pagamento não aprovado" : paymentExpired ? "Pedido expirado" : activePayment.status === "pending" ? "Aguardando pagamento" : "Pagamento"}</h2></div><span className={activePayment.status === "paid" ? "payment-status paid" : activePayment.status === "failed" || paymentExpired ? "payment-status expired" : "payment-status pending"}>{activePayment.status === "paid" ? "PAGO" : activePayment.status === "failed" ? "NÃO APROVADO" : paymentExpired ? "EXPIRADO" : "AGUARDANDO PAGAMENTO"}</span></div>
             {activePayment.status === "paid" ? <div className="player-payment-success"><strong>Créditos adicionados à sua carteira!</strong><span>{money(activePayment.credits_cents)} foram liberados.</span></div>
               : activePayment.status === "failed" ? <p>O Mercado Pago não aprovou esta tentativa. Você pode tentar novamente com outro método de pagamento.</p>
               : paymentExpired ? <p>Este pedido expirou. Inicie uma nova compra para continuar.</p>
-              : <div><strong>{money(activePayment.amount_cents)}</strong><p>Conclua o pagamento no checkout do Mercado Pago. Estamos verificando a confirmação automaticamente; seus créditos só serão liberados após a validação do pagamento.</p><small>Detalhe: {activePayment.status_detail || "aguardando confirmação"}</small></div>}
+              : <div><strong>{money(activePayment.amount_cents)}</strong><p>{activePayment.pix_br_code ? "Pague usando o QR Code ou Pix Copia e Cola abaixo. A Sky Hub verificará a confirmação automaticamente." : "Conclua o pagamento no checkout do Mercado Pago. Estamos verificando a confirmação automaticamente; seus créditos só serão liberados após a validação do pagamento."}</p>
+                {activePayment.pix_qr_base64 && <img className="player-pix-qr" src={activePayment.pix_qr_base64.startsWith("data:") ? activePayment.pix_qr_base64 : "data:image/png;base64," + activePayment.pix_qr_base64} alt="QR Code Pix Mercado Pago" />}
+                {activePayment.pix_br_code && <div className="player-pix-copy"><textarea readOnly rows={3} value={activePayment.pix_br_code} aria-label="Código Pix copia e cola" /><button type="button" onClick={() => { void navigator.clipboard.writeText(activePayment.pix_br_code || "").then(() => setMessage("Código Pix copiado.")); }}>Copiar código Pix</button></div>}
+                <small>Detalhe: {activePayment.status_detail || "aguardando confirmação"}</small></div>}
           </div>}
-          <div className="player-payment-note"><strong>Pagamento protegido pelo Mercado Pago</strong><span>Você será direcionado ao site oficial do Mercado Pago para informar os dados e escolher Pix ou cartão. Os dados de pagamento são tratados diretamente pelo provedor; a Sky Hub não recebe nem armazena os dados do cartão. O saldo só é liberado após validação do pagamento no servidor.</span></div>
+          <div className="player-payment-note"><strong>Pagamento protegido pelo Mercado Pago</strong><span>O Pix é gerado e exibido nesta página pelo servidor integrado ao Mercado Pago. Para cartão e outras opções, você pode abrir o checkout oficial. A Sky Hub não recebe nem armazena dados do cartão. O saldo só é liberado após validação do pagamento no servidor.</span></div>
           <div className="player-section-heading"><div><span className="admin-eyebrow">PEDIDOS</span><h2>Minhas compras</h2></div></div>
           <div className="player-list">{orders.length ? orders.slice(0,8).map(order => <article key={order.id}><div><strong>Compra de créditos • {money(order.amount_cents)}</strong><small>{dateTime(order.created_at)}</small></div><b className={order.status === "paid" ? "positive" : "muted"}>{order.status === "paid" ? "Pago" : order.status === "expired" ? "Expirado" : order.status === "failed" ? "Falhou" : "Pendente"}</b></article>) : <div className="player-empty"><span>Você ainda não possui compras.</span></div>}</div>
         </section>}
