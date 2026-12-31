@@ -1,5 +1,5 @@
 #define MyAppName "Sky Hub Host Agent"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.2.0"
 #define MyPublisher "Sky Hub Games Cloud"
 #define SourceDir AddBackslash(SourcePath)
 
@@ -11,7 +11,7 @@ AppPublisher={#MyPublisher}
 DefaultDirName={autopf64}\Sky Hub\Host Agent
 DefaultGroupName=Sky Hub Host Agent
 OutputDir=output
-OutputBaseFilename=SkyHub-Host-Setup
+OutputBaseFilename=SkyHub-Streaming-Host-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -33,6 +33,8 @@ Source: "{#SourceDir}install-windows.ps1"; DestDir: "{app}"; Flags: ignoreversio
 Source: "{#SourceDir}uninstall-windows.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}games.example.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}configure-stream-host.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}stream-dist\\*"; DestDir: "{app}\\stream-host"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\Sky Hub Host Agent - Instrucoes"; Filename: "{app}\README.md"
@@ -58,7 +60,7 @@ begin
   Result := MsgBox(
     'ATENCAO: o suporte geral do Windows 10 terminou em 14/10/2025.' + #13#10 +
     'Mantenha o Windows atualizado e use ESU quando elegivel.' + #13#10#13#10 +
-    'Esta versao instala somente o agente local. Ela NAO transmite jogos para o navegador.' + #13#10#13#10 +
+    'Esta versao instala o host WebRTC para transmitir tela, audio e controles ao navegador.' + #13#10#13#10 +
     'Deseja continuar?',
     mbConfirmation, MB_YESNO) = IDYES;
 end;
