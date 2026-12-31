@@ -7,7 +7,7 @@ if(-not $pr.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){th
 $os=Get-CimInstance Win32_OperatingSystem
 if([string]$os.Caption -notmatch "Windows 10"){throw "Este instalador exige Windows 10. Detectado: $($os.Caption)"}
 if(-not [Environment]::Is64BitOperatingSystem){throw "Windows 32 bits não é suportado."}
-if([int]$os.Build -lt 19045){Write-Warning "Windows anterior à versão 22H2/build 19045."}
+if([int]$os.BuildNumber -lt 19045){Write-Warning "Windows anterior à versão 22H2/build 19045."}
 Write-Warning "O suporte geral do Windows 10 terminou em 14/10/2025. Use ESU quando elegível e planeje migrar para um Windows suportado."
 if(-not $AllowUnsupportedWindows10){$a=Read-Host "Confirma instalar o agente local apesar do aviso? Digite SIM";if($a -cne "SIM"){throw "Instalação cancelada."}}
 $src=Split-Path -Parent $MyInvocation.MyCommand.Path
