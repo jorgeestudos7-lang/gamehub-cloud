@@ -7,7 +7,7 @@ import mss
 import numpy as np
 import soundcard as sc
 from PIL import Image
-from aiortc import RTCPeerConnection, RTCSessionDescription, VideoStreamTrack, AudioStreamTrack
+from aiortc import RTCPeerConnection, RTCSessionDescription, RTCConfiguration, RTCIceServer, VideoStreamTrack, AudioStreamTrack
 
 ROOT = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "SkyHub" / "HostAgent"
 CONFIG = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "SkyHub" / "HostAgent" / "stream-agent.json"
@@ -123,7 +123,7 @@ async def stream_session(config, session_id, game_id):
     if not isinstance(args,list) or not all(isinstance(x,str) for x in args):
         raise RuntimeError("Argumentos locais inválidos.")
     process=subprocess.Popen([str(exe),*args],cwd=str(work),shell=False)
-    pc=RTCPeerConnection()
+    pc=RTCPeerConnection(RTCConfiguration(iceServers=[RTCIceServer(urls=["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"])]))
     screen=ScreenTrack(); audio=DesktopAudioTrack()
     pc.addTrack(screen); pc.addTrack(audio)
     @pc.on("datachannel")
