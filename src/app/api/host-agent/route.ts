@@ -1,0 +1,56 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+
+export const runtime = "nodejs";
+const db = () => {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error("Host agent backend is not configured");
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+};
+async function authenticate(request: Request) {
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!token || token.length < 40 || token.length > 256) return null;
+  const digest = createHash("sha256").update(token).digest("hex");
+  const supabase = db();
+  const { data, error } = await supabase.from("host_agent_credentials")
+    .select("host_id,token_hash").is("revoked_at", null).eq("token_hash", digest).maybeSingle();
+  if (error || !data) return null;
+  const a = Buffer.from(digest), b = Buffer.from(data.token_hash);
+  if (a.length !== b.length || !timingSafeEqual(a,b)) return null;
+  return { supabase, hostId: data.host_id as string };
+}
+export async function POST(request: Request) {
+  const auth = await authenticate(request);
+  if (!auth) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  let body: { action?: string; status?: string; result?: string };
+  try { body = await request.json(); } catch { return NextResponse.json({error:"invalid_json"},{status:400}); }
+  if (body.action === "heartbeat") {
+    const now = new Date().toISOString();
+    const { error } = await auth.supabase.from("hosts").update({ status: "ready", last_heartbeat_at: now }).eq("id", auth.hostId);
+    if (error) return NextResponse.json({error:"heartbeat_failed"},{status:500});
+    await auth.supabase.from("host_agent_credentials").update({last_seen_at:now}).eq("host_id",auth.hostId);
+    return NextResponse.json({ok:true,server_time:now});
+  }
+  if (body.action === "ack" && typeof body.status === "string") {
+    const id = request.headers.get("x-command-id") || "";
+    if (!/^[0-9a-f-]{36}$/i.test(id) || !["completed","failed"].includes(body.status)) return NextResponse.json({error:"invalid_ack"},{status:400});
+    const { error } = await auth.supabase.from("host_agent_commands").update({
+      status:body.status, completed_at:new Date().toISOString(), result:String(body.result || "").slice(0,500)
+    }).eq("id",id).eq("host_id",auth.hostId).eq("status","delivered");
+    if (error) return NextResponse.json({error:"ack_failed"},{status:500});
+    return NextResponse.json({ok:true});
+  }
+  return NextResponse.json({error:"unsupported_action"},{status:400});
+}
+export async function GET(request: Request) {
+  const auth = await authenticate(request);
+  if (!auth) return NextResponse.json({error:"unauthorized"},{status:401});
+  const {data,error} = await auth.supabase.from("host_agent_commands").select("id,command,payload")
+    .eq("host_id",auth.hostId).eq("status","pending").order("created_at",{ascending:true}).limit(10);
+  if (error) return NextResponse.json({error:"poll_failed"},{status:500});
+  const ids = (data || []).map(x=>x.id);
+  if (ids.length) await auth.supabase.from("host_agent_commands").update({status:"delivered",delivered_at:new Date().toISOString()}).in("id",ids).eq("host_id",auth.hostId);
+  return NextResponse.json({commands:data || [],poll_after_seconds:5});
+}
