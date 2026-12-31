@@ -32,6 +32,7 @@ export async function POST(request: Request) {
       } as never,
       requestOptions: { idempotencyKey: orderId },
     });
+    if (payment.live_mode !== true) throw new Error("MERCADOPAGO_TEST_PAYMENT_REJECTED");
     if (!payment.id || !payment.point_of_interaction?.transaction_data?.qr_code) {
       console.error("Mercado Pago returned incomplete Pix data:", payment.id, payment.status);
       return NextResponse.json({ error: "O Mercado Pago não retornou os dados do Pix. Tente novamente com a mesma tentativa." }, { status: 502 });
