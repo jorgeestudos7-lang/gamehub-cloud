@@ -40,12 +40,30 @@ export async function POST(request: Request) {
   }
   if (body.action === "ack" && typeof body.status === "string") {
     const id = request.headers.get("x-command-id") || "";
-    if (!/^[0-9a-f-]{36}$/i.test(id) || !["completed","failed"].includes(body.status)) return NextResponse.json({error:"invalid_ack"},{status:400});
+    if (!/^[0-9a-f-]{36}$/i.test(id) || !["completed", "failed"].includes(body.status)) {
+      return NextResponse.json({ error: "invalid_ack" }, { status: 400 });
+    }
+    const { data: command, error: commandReadError } = await auth.supabase.from("host_agent_commands")
+      .select("id,command,payload").eq("id", id).eq("host_id", auth.hostId).eq("status", "delivered").maybeSingle();
+    if (commandReadError || !command) return NextResponse.json({ error: "command_not_found" }, { status: 404 });
+    const result = String(body.result || "").slice(0, 500);
+    if (command.command === "stop_session") {
+      const sessionId = (command.payload as { session_id?: string })?.session_id;
+      if (sessionId) {
+        const now = new Date().toISOString();
+        const { error: sessionError } = await auth.supabase.from("game_sessions").update({
+          status: body.status === "completed" ? "completed" : "failed",
+          ended_at: now,
+          failure_reason: body.status === "failed" ? ("Falha no agente: " + result).slice(0, 240) : null,
+        }).eq("id", sessionId).eq("host_id", auth.hostId).eq("status", "stopping");
+        if (sessionError) return NextResponse.json({ error: "session_ack_failed" }, { status: 500 });
+      }
+    }
     const { error } = await auth.supabase.from("host_agent_commands").update({
-      status:body.status, completed_at:new Date().toISOString(), result:String(body.result || "").slice(0,500)
-    }).eq("id",id).eq("host_id",auth.hostId).eq("status","delivered");
-    if (error) return NextResponse.json({error:"ack_failed"},{status:500});
-    return NextResponse.json({ok:true});
+      status: body.status, completed_at: new Date().toISOString(), result,
+    }).eq("id", id).eq("host_id", auth.hostId).eq("status", "delivered");
+    if (error) return NextResponse.json({ error: "ack_failed" }, { status: 500 });
+    return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   }
   return NextResponse.json({error:"unsupported_action"},{status:400});
 }
