@@ -143,6 +143,7 @@ class Manager(tk.Tk):
 
     def metric_card(self, parent, title, value, note, accent):
         card = self.panel(parent, 17)
+        card.pack(fill="both", expand=True)
         tk.Frame(card, bg=accent, width=4).pack(side="left", fill="y", padx=(0, 14))
         body = tk.Frame(card, bg=PANEL)
         body.pack(side="left", fill="both", expand=True)
