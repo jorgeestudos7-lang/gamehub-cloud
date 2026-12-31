@@ -28,4 +28,4 @@ $desk=[Environment]::GetFolderPath("CommonDesktopDirectory");$w=New-Object -ComO
 $lnk=$w.CreateShortcut((Join-Path $desk "Sky Hub Host Agent.lnk"));$lnk.TargetPath=$cmd;$lnk.WorkingDirectory=$dst;$lnk.Description="Gerenciador local Sky Hub Games Cloud";$lnk.Save()
 Write-Host "Agente instalado em $dst" -ForegroundColor Green
 Write-Host "Jogos em $games. Cadastre perfis em $dst\games.json."
-Write-Host "Esta versão é local: não abre portas, não recebe comandos da internet e não transmite jogos."
+Write-Host "Streaming WebRTC instalado. Configure o host pelo atalho Configurar conexão Sky Hub e inicie Sky Hub Stream Host."
