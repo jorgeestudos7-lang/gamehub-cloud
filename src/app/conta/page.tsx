@@ -48,6 +48,7 @@ export default function AccountPage() {
   const [selectedAmount, setSelectedAmount] = useState(5000);
   const [creditPackages, setCreditPackages] = useState<CreditPackage[]>([]);
   const [pixCpf, setPixCpf] = useState("");
+  const [pixAttemptKey, setPixAttemptKey] = useState<string | null>(null);
   const [payment, setPayment] = useState<CreditOrder | null>(null);
   const [busy, setBusy] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -100,7 +101,7 @@ export default function AccountPage() {
         ? (settingsResult.data.credit_packages as CreditPackage[]).filter(item => item.enabled && Number.isInteger(item.amount_cents) && item.amount_cents >= 2000)
         : [];
       setCreditPackages(configured.sort((left, right) => (left.sort_order || 0) - (right.sort_order || 0)));
-      if (configured.length && !configured.some(item => item.amount_cents === selectedAmount)) setSelectedAmount(configured[0].amount_cents);
+      if (configured.length) setSelectedAmount(current => configured.some(item => item.amount_cents === current) ? current : configured[0].amount_cents);
     }
   }, [supabase, user]);
 
@@ -197,11 +198,12 @@ export default function AccountPage() {
     try {
       const response = await fetch("/api/payments/pix", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amountCents: selectedAmount, cpf, idempotencyKey: crypto.randomUUID() }),
+        body: JSON.stringify({ amountCents: selectedAmount, cpf, idempotencyKey: pixAttemptKey || crypto.randomUUID() }),
       });
       const result = await response.json();
       if (!response.ok || !result.order) throw new Error(result.error || "Não foi possível gerar o Pix.");
       setPayment(result.order as CreditOrder);
+      setPixAttemptKey(null);
       setMessage("Pix gerado! Escaneie o QR Code ou copie o código para pagar. A confirmação será automática.");
       await loadDashboard();
     } catch (error) {
