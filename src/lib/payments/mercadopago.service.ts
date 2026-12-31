@@ -1,19 +1,19 @@
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
-import { MercadoPagoConfig, Payment } from "mercadopago";
+import { MercadoPagoConfig, Payment, Preference } from "mercadopago";
 
-export function getMercadoPagoPayment() {
+function getMercadoPagoClient() {
   const accessToken = (process.env.MP_ACCESS_TOKEN || "").trim();
   if (!accessToken) throw new Error("MP_ACCESS_TOKEN_NOT_CONFIGURED");
-  // Reject malformed secrets before they can be copied into an Authorization header.
-  if (/\\s/.test(accessToken)) throw new Error("MP_ACCESS_TOKEN_INVALID_FORMAT");
-  const client = new MercadoPagoConfig({ accessToken, options: { timeout: 15000 } });
-  return new Payment(client);
+  if (/\s/.test(accessToken)) throw new Error("MP_ACCESS_TOKEN_INVALID_FORMAT");
+  return new MercadoPagoConfig({ accessToken, options: { timeout: 15000 } });
 }
+export function getMercadoPagoPayment() { return new Payment(getMercadoPagoClient()); }
+export function getMercadoPagoPreference() { return new Preference(getMercadoPagoClient()); }
 export function getMercadoPagoPublicKey() { return process.env.MP_PUBLIC_KEY || ""; }
 export function getAppBaseUrl() {
   const value = process.env.APP_BASE_URL || process.env.VERCEL_URL;
   if (!value) throw new Error("APP_BASE_URL_NOT_CONFIGURED");
-  return value.startsWith("http") ? value.replace(/\\/$/, "") : `https://${value.replace(/\\/$/, "")}`;
+  return value.startsWith("http") ? value.replace(/\/$/, "") : `https://${value.replace(/\/$/, "")}`;
 }
 export function getSupabaseServiceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
