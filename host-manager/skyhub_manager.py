@@ -151,6 +151,8 @@ class Manager(QMainWindow):
         self.store.log("Logout administrativo"); self.refresh_audit()
 
     def service_action(self, action):
+        if not self.user:
+            QMessageBox.warning(self,"Autenticação necessária","Entre com uma conta administradora antes de controlar a comunicação."); return
         # Only controls the dedicated unprivileged user service; never invokes a shell or sudo.
         try:
             result=subprocess.run(["systemctl","--user",action,SERVICE],capture_output=True,text=True,timeout=15,check=False)
