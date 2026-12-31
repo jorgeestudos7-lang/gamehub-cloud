@@ -13,6 +13,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -167,8 +168,13 @@ def stop_session(session_id: str) -> int:
         os.killpg(pgid, signal.SIGTERM)
     except ProcessLookupError:
         pass
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and process_start_ticks(pid) == start_ticks:
+        time.sleep(0.2)
+    if process_start_ticks(pid) == start_ticks:
+        raise SystemExit("O processo não encerrou após SIGTERM; sessão mantida no registro.")
     sessions.pop(session_id, None); save_sessions(sessions)
-    print(json.dumps({"session_id": session_id, "status": "termination_requested"}))
+    print(json.dumps({"session_id": session_id, "status": "terminated"}))
     return 0
 
 
