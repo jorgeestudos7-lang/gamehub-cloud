@@ -195,10 +195,12 @@ export default function AccountPage() {
     const cpf = pixCpf.replace(/\\D/g, "");
     if (cpf.length !== 11) { setMessage("Informe um CPF válido com 11 números para gerar o Pix."); return; }
     setBusy(true); setMessage("");
+    const attemptKey = pixAttemptKey || crypto.randomUUID();
+    setPixAttemptKey(attemptKey);
     try {
       const response = await fetch("/api/payments/pix", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amountCents: selectedAmount, cpf, idempotencyKey: pixAttemptKey || crypto.randomUUID() }),
+        body: JSON.stringify({ amountCents: selectedAmount, cpf, idempotencyKey: attemptKey }),
       });
       const result = await response.json();
       if (!response.ok || !result.order) throw new Error(result.error || "Não foi possível gerar o Pix.");
