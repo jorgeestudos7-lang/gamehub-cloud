@@ -8,7 +8,7 @@ type Session = { id: string; user_id: string; game_id: string; status: string; r
 type Host = { id: string; name: string; status: string; last_heartbeat_at: string | null };
 const money = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-export default function LauncherAdminPage() {
+export default function OperaçõesAdminPage() {
   const supabase = useMemo(() => createClient(), []);
   const [checking, setChecking] = useState(true);
   const [authorized, setAuthorized] = useState(false);
@@ -92,7 +92,7 @@ export default function LauncherAdminPage() {
     try {
       const response = await fetch("/api/admin/sessions/" + session.id + "/stop", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason: "Encerrada pelo administrador no Launcher" }),
+        body: JSON.stringify({ reason: "Encerrada pelo administrador no Operações" }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Falha ao enviar comando ao host.");
@@ -104,17 +104,17 @@ export default function LauncherAdminPage() {
   }
 
   if (checking) return <main className="admin-shell"><p>Verificando acesso...</p></main>;
-  if (!authorized) return <main className="admin-shell"><a className="admin-back" href="/admin/catalogo">← Painel administrativo</a><section className="admin-login"><h1>Acesso restrito</h1><p>Entre com uma conta administrativa para acessar o Launcher.</p><a href="/admin/catalogo">Abrir login administrativo</a></section></main>;
+  if (!authorized) return <main className="admin-shell"><a className="admin-back" href="/admin/catalogo">← Painel administrativo</a><section className="admin-login"><h1>Acesso restrito</h1><p>Entre com uma conta administrativa para acessar o Operações.</p><a href="/admin/catalogo">Abrir login administrativo</a></section></main>;
 
   const active = sessions.filter(s => ["queued","provisioning","active","stopping"].includes(s.status));
   const filteredPlayers = players.filter(p => [p.email, p.display_name].some(v => (v || "").toLowerCase().includes(search.toLowerCase())));
   return <main className="admin-shell">
     <header className="admin-header">
-      <div><a className="admin-back" href="/admin/catalogo">← Painel administrativo</a><span className="admin-eyebrow">SKY HUB • LAUNCHER</span><h1>Central de operações</h1><p>Gerencie jogadores, créditos, sessões, hosts e catálogo em uma interface visual.</p></div>
+      <div><a className="admin-back" href="/admin/catalogo">← Painel administrativo</a><span className="admin-eyebrow">SKY HUB • OPERAÇÕES</span><h1>Central de operações</h1><p>Gerencie jogadores, créditos, sessões, hosts e catálogo em uma interface visual.</p></div>
       <button className="admin-secondary" type="button" disabled={busy} onClick={() => void refresh()}>Atualizar dados</button>
     </header>
-    <nav className="admin-tabs" aria-label="Módulos do painel administrativo"><a href="/admin/catalogo">Painel administrativo</a><a className="active" href="/admin/launcher">Launcher</a></nav>
-    <nav className="admin-tabs" aria-label="Módulos do Launcher">
+    <nav className="admin-tabs" aria-label="Módulos do painel administrativo"><a href="/admin/catalogo">Painel administrativo</a><a className="active" href="/admin/catalogo">Operações</a></nav>
+    <nav className="admin-tabs" aria-label="Módulos do Operações">
       <button className={activeModule === "overview" ? "active" : ""} onClick={() => setActiveModule("overview")}>Visão geral</button>
       <button className={activeModule === "players" ? "active" : ""} onClick={() => setActiveModule("players")}>Jogadores</button>
       <button className={activeModule === "wallet" ? "active" : ""} onClick={() => setActiveModule("wallet")}>Carteiras e créditos</button>
