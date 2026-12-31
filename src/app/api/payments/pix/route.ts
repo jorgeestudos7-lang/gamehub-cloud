@@ -9,8 +9,8 @@ import {
 export const runtime = "nodejs";
 
 function isValidCpf(value: string) {
-  const cpf = value.replace(/\\D/g, "");
-  if (!/^\\d{11}$/.test(cpf) || /^(\\d)\\1{10}$/.test(cpf)) return false;
+  const cpf = value.replace(/\D/g, "");
+  if (!/^\d{11}$/.test(cpf) || /^(\d)\1{10}$/.test(cpf)) return false;
   const digits = cpf.split("").map(Number);
   const check = (length: number) => {
     let sum = 0;
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   let body: { amountCents?: unknown; cpf?: unknown; idempotencyKey?: unknown };
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Solicitação inválida." }, { status: 400 }); }
   const amountCents = Number(body.amountCents);
-  const cpf = typeof body.cpf === "string" ? body.cpf.replace(/\\D/g, "") : "";
+  const cpf = typeof body.cpf === "string" ? body.cpf.replace(/\D/g, "") : "";
   const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey : "";
   if (!Number.isInteger(amountCents) || amountCents < 2000 || amountCents > 100000000) {
     return NextResponse.json({ error: "Selecione um pacote de créditos válido." }, { status: 400 });
