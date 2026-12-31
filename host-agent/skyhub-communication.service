@@ -1,0 +1,27 @@
+[Unit]
+Description=Sky Hub Games Cloud outbound communication agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=skyhub
+Group=skyhub
+ExecStart=/usr/bin/python /opt/skyhub/agent/skyhub-communication.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/etc/skyhub
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
