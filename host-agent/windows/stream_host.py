@@ -25,10 +25,11 @@ MOUSEEVENTF_MIDDLEDOWN=0x0020; MOUSEEVENTF_MIDDLEUP=0x0040
 def load_json(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
-def request(url, token, method="GET", payload=None):
+def request(url, token, method="GET", payload=None, command_id=None):
     data = None if payload is None else json.dumps(payload).encode()
     headers={"Authorization":"Bearer "+token,"Accept":"application/json"}
     if data is not None: headers["Content-Type"]="application/json"
+    if command_id: headers["X-Command-Id"]=command_id
     req=urllib.request.Request(url,data=data,headers=headers,method=method)
     with urllib.request.urlopen(req,timeout=20) as res:
         raw=res.read()
@@ -159,6 +160,12 @@ async def stream_session(config, session_id, game_id):
         try: request(config["cloud_url"].rstrip("/")+"/api/host-agent/stream?session_id="+session_id,config["host_token"],"DELETE")
         except Exception: pass
 
+async def report_failure(config, session_id, message):
+    try:
+        request(config["cloud_url"].rstrip("/")+"/api/host-agent/stream?session_id="+session_id,config["host_token"],"POST",{"type":"failed","error":str(message)[:400]})
+    except Exception as exc:
+        print("Falha ao reportar erro da sessão: "+str(exc)[:200],flush=True)
+
 async def main_loop():
     config=load_json(CONFIG)
     for key in ("cloud_url","host_id","host_token"):
@@ -179,11 +186,14 @@ async def main_loop():
                     if sid and gid and sid not in running:
                         task=asyncio.create_task(stream_session(config,sid,gid))
                         running[sid]=task
-                        try:
-                            await asyncio.sleep(.5)
-                            status="completed"; message="stream_started"
-                        except Exception as exc:
-                            status="failed"; message=str(exc)[:400]
+                        def completed(done, session=sid):
+                            running.pop(session,None)
+                            if not done.cancelled():
+                                error=done.exception()
+                                if error: asyncio.create_task(report_failure(config,session,error))
+                        task.add_done_callback(completed)
+                        await asyncio.sleep(.5)
+                        status="completed"; message="stream_agent_started"
                 elif cmd=="stop_session":
                     sid=str(payload.get("session_id",""))
                     task=running.get(sid)
@@ -195,12 +205,8 @@ async def main_loop():
                     status="completed"; message="session_stopped"
                 elif cmd=="ping":
                     status="completed"; message="pong"
-                request(base,config["host_token"],"POST",{"action":"ack","status":status,"result":message},)
-                # Command acknowledgement is associated through a dedicated endpoint header.
                 if command_id:
-                    req=urllib.request.Request(base,data=json.dumps({"action":"ack","status":status,"result":message}).encode(),
-                      headers={"Authorization":"Bearer "+config["host_token"],"Content-Type":"application/json","X-Command-Id":command_id},method="POST")
-                    with urllib.request.urlopen(req,timeout=15) as response: response.read()
+                    request(base,config["host_token"],"POST",{"action":"ack","status":status,"result":message},command_id)
             await asyncio.sleep(max(3,min(15,int(result.get("poll_after_seconds",5)))))
         except asyncio.CancelledError: raise
         except Exception as exc:
