@@ -198,7 +198,7 @@ export default function CatalogAdminPage() {
         <div><a className="admin-back" href="/">← Ver site</a><span className="admin-eyebrow">SKY HUB • CENTRAL DE CONTROLE</span><h1>Painel administrativo</h1><p>Catálogo, preços e preparação dos meios de pagamento em um só lugar.</p></div>
         <button type="button" className="admin-secondary" onClick={signOut}>Sair ({user.email})</button>
       </header>
-      <nav className="admin-tabs" aria-label="Seções administrativas">
+      <nav className="admin-tabs" aria-label="Seções administrativas">\n        <a href="/admin/launcher">Launcher / Operações</a>
         <button className={activeTab === "catalogo" ? "active" : ""} onClick={() => { setActiveTab("catalogo"); setMessage(""); }}>Catálogo de games</button>
         <button className={activeTab === "precos" ? "active" : ""} onClick={() => { setActiveTab("precos"); setMessage(""); }}>Valor por hora</button>
         <button className={activeTab === "usuarios" ? "active" : ""} onClick={() => { setActiveTab("usuarios"); setMessage(""); }}>Jogadores ({players.length})</button>
