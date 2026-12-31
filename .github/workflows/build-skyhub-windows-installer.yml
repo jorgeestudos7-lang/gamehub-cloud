@@ -35,13 +35,14 @@ jobs:
             "host-agent/windows/install-windows.ps1",
             "host-agent/windows/uninstall-windows.ps1",
             "host-agent/windows/stream_host.py",
+            "host-agent/windows/desktop_manager.py",
             "host-agent/windows/configure-stream-host.ps1",
             "host-agent/windows/SkyHub-Host-Setup.iss"
           )
           foreach ($file in $required) {
             if (-not (Test-Path $file -PathType Leaf)) { throw "Missing source: $file" }
           }
-          python -m py_compile host-agent/windows/stream_host.py
+          python -m py_compile host-agent/windows/stream_host.py host-agent/windows/desktop_manager.py
           $psFiles = @(
             "host-agent/windows/skyhub-agent.ps1",
             "host-agent/windows/install-windows.ps1",
@@ -68,7 +69,7 @@ jobs:
       - name: Package WebRTC host executable
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --onedir --name SkyHub-Stream-Host --collect-all aiortc --collect-all av --collect-all aioice --collect-all soundcard --collect-all mss --collect-all PIL --collect-all cryptography --collect-all pylibsrtp host-agent/windows/stream_host.py
+          python -m PyInstaller --noconfirm --clean --onedir --name SkyHub-Stream-Host --collect-all aiortc --collect-all av --collect-all aioice --collect-all soundcard --collect-all mss --collect-all PIL --collect-all cryptography --collect-all pylibsrtp --hidden-import stream_host host-agent/windows/desktop_manager.py
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
           New-Item -ItemType Directory -Path host-agent/windows/stream-dist -Force | Out-Null
           Copy-Item -Path "dist/SkyHub-Stream-Host/*" -Destination "host-agent/windows/stream-dist" -Recurse -Force
