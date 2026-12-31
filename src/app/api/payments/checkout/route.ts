@@ -3,7 +3,6 @@ import { createClient } from "@/lib/supabase/server";
 import { getAppBaseUrl, getMercadoPagoPreference } from "@/lib/payments/mercadopago.service";
 
 export const runtime = "nodejs";
-const ALLOWED_PACKAGES = new Set([2000, 5000, 10000, 20000]);
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -16,7 +15,7 @@ export async function POST(request: Request) {
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Solicitação inválida." }, { status: 400 }); }
   const amountCents = Number(body.amountCents);
   const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey : "";
-  if (!Number.isInteger(amountCents) || !ALLOWED_PACKAGES.has(amountCents)) return NextResponse.json({ error: "Selecione um pacote válido." }, { status: 400 });
+  if (!Number.isInteger(amountCents) || amountCents < 2000 || amountCents > 100000000) return NextResponse.json({ error: "Selecione um pacote válido." }, { status: 400 });
   if (!/^[a-zA-Z0-9:_-]{16,100}$/.test(idempotencyKey)) return NextResponse.json({ error: "Identificador da tentativa inválido." }, { status: 400 });
 
   const { data: orderId, error: orderError } = await supabase.rpc("create_mercadopago_credit_order", {
