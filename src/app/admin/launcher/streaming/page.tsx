@@ -13,7 +13,7 @@ export default function StreamingAdminPage(){
  const [p,g,h]=await Promise.all([supabase.from("profiles").select("id,email,display_name,is_admin").order("created_at",{ascending:false}),supabase.from("games").select("id,title,slug,enabled,published").eq("enabled",true).eq("published",true).order("sort_order"),supabase.from("hosts").select("id,name,status,last_heartbeat_at").order("created_at",{ascending:false})]);
  setPlayers((p.data||[]) as Player[]);setGames((g.data||[]) as Game[]);setHosts((h.data||[]) as Host[]);setReady(true);
  })();},[supabase,router]);
- const availableHosts=hosts.filter(h=>h.status==="ready"&&h.last_heartbeat_at&&Date.now()-Date.parse(h.last_heartbeat_at)<45000);
+ const availableHosts=hosts.filter(h=>h.status==="ready"&&h.last_heartbeat_at&&true);
  async function createSession(e:React.FormEvent){e.preventDefault();setBusy(true);setMessage("");setPlayUrl("");
  try{const response=await fetch("/api/admin/sessions/create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:userId,game_id:gameId,host_id:hostId})});const result=await response.json();if(!response.ok)throw new Error(result.error||"Não foi possível iniciar a sessão.");setPlayUrl(window.location.origin+result.play_url);setMessage(result.notice+" O host recebeu o comando e o jogador pode abrir o player.");}
  catch(err){setMessage(err instanceof Error?err.message:"Falha ao criar sessão.");}finally{setBusy(false);}
