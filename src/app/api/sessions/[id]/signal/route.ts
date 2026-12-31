@@ -36,6 +36,6 @@ export async function DELETE(_request:Request,context:{params:Promise<{id:string
  const {error:updateError}=await result.db.from("game_sessions").update({status:"stopping"}).eq("id",id).eq("user_id",session.user_id).in("status",["provisioning","active"]);
  if(updateError)return NextResponse.json({error:"session_stop_failed"},{status:500});
  const {error:commandError}=await result.db.from("host_agent_commands").insert({host_id:session.host_id,command:"stop_session",payload:{session_id:id,reason:"Encerrada pelo jogador"}});
- if(commandError)return NextResponse.json({error:"stop_command_failed"},{status:500});
+ if(commandError){await result.db.from("game_sessions").update({status:session.status}).eq("id",id).eq("user_id",session.user_id).eq("status","stopping");return NextResponse.json({error:"stop_command_failed"},{status:500});}
  return NextResponse.json({ok:true});
 }
