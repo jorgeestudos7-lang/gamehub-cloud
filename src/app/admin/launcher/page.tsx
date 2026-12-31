@@ -25,6 +25,7 @@ export default function LauncherAdminPage() {
   const [hostName, setHostName] = useState("skyhub-cachyos-01");
   const [pairing, setPairing] = useState<{id:string;name:string;token:string}|null>(null);
   const [pairingBusy, setPairingBusy] = useState(false);
+  const [activeModule, setActiveModule] = useState<"overview" | "players" | "wallet" | "sessions" | "hosts">("overview");
 
   const refresh = useCallback(async () => {
     const [p, s, h] = await Promise.all([
@@ -112,7 +113,15 @@ export default function LauncherAdminPage() {
       <div><a className="admin-back" href="/admin/catalogo">← Painel administrativo</a><span className="admin-eyebrow">SKY HUB • LAUNCHER</span><h1>Central de operações</h1><p>Gerencie jogadores, créditos, sessões, hosts e catálogo em uma interface visual.</p></div>
       <button className="admin-secondary" type="button" disabled={busy} onClick={() => void refresh()}>Atualizar dados</button>
     </header>
-    <nav className="admin-tabs"><a className="active" href="/admin/launcher">Launcher / Operações</a><a href="/admin/catalogo">Catálogo, preços e pagamentos</a></nav>
+    <nav className="admin-tabs" aria-label="Módulos do painel administrativo"><a href="/admin/catalogo">Painel administrativo</a><a className="active" href="/admin/launcher">Launcher</a></nav>
+    <nav className="admin-tabs" aria-label="Módulos do Launcher">
+      <button className={activeModule === "overview" ? "active" : ""} onClick={() => setActiveModule("overview")}>Visão geral</button>
+      <button className={activeModule === "players" ? "active" : ""} onClick={() => setActiveModule("players")}>Jogadores</button>
+      <button className={activeModule === "wallet" ? "active" : ""} onClick={() => setActiveModule("wallet")}>Carteiras e créditos</button>
+      <button className={activeModule === "sessions" ? "active" : ""} onClick={() => setActiveModule("sessions")}>Sessões</button>
+      <button className={activeModule === "hosts" ? "active" : ""} onClick={() => setActiveModule("hosts")}>Hosts e conexão</button>
+    </nav>
+    {activeModule === "overview" && <>
     <section className="admin-metrics">
       <article><span>JOGADORES</span><strong>{players.length}</strong></article>
       <article><span>SESSÕES EM ANDAMENTO</span><strong>{active.length}</strong></article>
