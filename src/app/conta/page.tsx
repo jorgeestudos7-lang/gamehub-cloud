@@ -218,7 +218,7 @@ export default function AccountPage() {
         </section>}
 
         {activeTab === "creditos" && <section className="player-content">
-          <div className="player-section-heading"><div><span className="admin-eyebrow">CARTEIRA DIGITAL</span><h2>Adicionar créditos</h2><p>Escolha um pacote. O pagamento é feito via Pix pela AbacatePay e o saldo é liberado automaticamente após a confirmação segura.</p></div></div>
+          <div className="player-section-heading"><div><span className="admin-eyebrow">CARTEIRA DIGITAL</span><h2>Adicionar créditos</h2><p>Escolha um pacote. O pagamento é feito via Pix pela RivooPay e o saldo é liberado automaticamente após a confirmação segura.</p></div></div>
           <div className="credit-package-grid">{CREDIT_PACKAGES.map(pack => <button type="button" key={pack.amount} className={selectedAmount === pack.amount ? "selected" : ""} onClick={() => setSelectedAmount(pack.amount)}><span>{pack.name}</span><strong>{pack.label}</strong><small>{pack.detail}</small><i>{pack.amount === 5000 ? "POPULAR" : pack.amount === 10000 ? "MAIS TEMPO" : "CRÉDITOS"}</i></button>)}</div>
           <div className="credit-purchase-footer"><div><span>VOCÊ RECEBE</span><strong>{money(selectedAmount)} em créditos</strong><small>1 crédito equivale a R$ 1,00 de saldo na carteira.</small></div><button type="button" className="player-primary-button" onClick={() => void buyCredits()} disabled={busy}>{busy ? "Gerando Pix..." : "Gerar Pix e comprar"}</button></div>
           {activePayment && <div className="player-payment-card">
@@ -228,7 +228,7 @@ export default function AccountPage() {
               <div><strong>{money(activePayment.amount_cents)}</strong><p>Escaneie o QR Code com o aplicativo do seu banco ou copie o código Pix.</p><textarea readOnly value={activePayment.pix_br_code || ""} aria-label="Pix copia e cola" /><button type="button" className="player-primary-button" onClick={() => void copyPix()}>Copiar Pix copia e cola</button><small>Após pagar, mantenha esta tela aberta. A confirmação atualiza automaticamente.</small></div>
             </div>}
           </div>}
-          <div className="player-payment-note"><strong>Pagamento protegido</strong><span>O saldo só é creditado depois que o servidor valida a assinatura do webhook da AbacatePay e confere o valor e o pedido. A tela de retorno nunca libera créditos por conta própria.</span></div>
+          <div className="player-payment-note"><strong>Pagamento protegido</strong><span>O saldo só é creditado depois que o servidor valida a assinatura do webhook da RivooPay e confere o valor e o pedido. A tela de retorno nunca libera créditos por conta própria.</span></div>
           <div className="player-section-heading"><div><span className="admin-eyebrow">PEDIDOS</span><h2>Minhas compras</h2></div></div>
           <div className="player-list">{orders.length ? orders.slice(0,8).map(order => <article key={order.id}><div><strong>Compra de créditos • {money(order.amount_cents)}</strong><small>{dateTime(order.created_at)}</small></div><b className={order.status === "paid" ? "positive" : "muted"}>{order.status === "paid" ? "Pago" : order.status === "expired" ? "Expirado" : order.status === "failed" ? "Falhou" : "Pendente"}</b></article>) : <div className="player-empty"><span>Você ainda não possui compras.</span></div>}</div>
         </section>}
