@@ -168,8 +168,7 @@ class Manager(tk.Tk):
             http(self.supabase_base()+"/auth/v1/otp", "POST", {"email":email,"create_user":False},
                  {"apikey":self.config_data.get("supabase_anon_key",""),"Content-Type":"application/json"})
             self.admin_email=email; messagebox.showinfo(APP,"Se o e-mail estiver cadastrado, o código foi enviado. Confira a caixa de entrada e o spam.")
-        except Exception as e: messagebox.showerror(APP,"Não foi possível enviar o código. Verifique URL e chave pública do Supabase.
-"+str(e))
+        except Exception as e: messagebox.showerror(APP,"Não foi possível enviar o código. Verifique URL e chave pública do Supabase.\\n"+str(e))
     def verify_otp(self):
         try:
             data=http(self.supabase_base()+"/auth/v1/verify", "POST", {"email":self.admin_email,"token":self.otp.get().strip(),"type":"email"},
@@ -213,7 +212,7 @@ class Manager(tk.Tk):
         if not gid or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for c in gid):messagebox.showerror(APP,"ID inválido. Use slug com letras, números e hífen.");return
         try:exe=exe.resolve();work=Path(self.workdir.get().strip() or exe.parent).resolve()
         except Exception:messagebox.showerror(APP,"Caminho inválido.");return
-        if not exe.exists() or (root not in exe.parents and exe!=root) or (root not in work.parents and work!=root) or not work.is_dir():
+        if not exe.is_file() or exe.suffix.lower() != ".exe" or (root not in exe.parents and exe!=root) or (root not in work.parents and work!=root) or not work.is_dir():
             messagebox.showerror(APP,"O .exe e a pasta de trabalho precisam existir dentro da pasta raiz permitida.");return
         title=self.gtitle.get().strip() or gid
         if self.access_token:
@@ -221,8 +220,7 @@ class Manager(tk.Tk):
                 payload={"slug":gid,"title":title,"description":"Jogo cadastrado pelo Gerenciador Windows.","genre":None,"platform":"Windows","image_url":self.upload_cover(gid) if self.image.get().strip() else None,"image_alt":None,"image_source_url":None,"image_credit":None,"enabled":True,"published":True,"sort_order":100}
                 http(self.supabase_base()+"/rest/v1/games?on_conflict=slug","POST",payload,{**self.auth_headers(),"Prefer":"resolution=merge-duplicates,return=representation"})
             except Exception as e:
-                messagebox.showerror(APP,"Não foi possível registrar no catálogo web. O perfil local não foi salvo.
-"+str(e));return
+                messagebox.showerror(APP,"Não foi possível registrar no catálogo web. O perfil local não foi salvo.\\n"+str(e));return
         self.games[gid]={"title":title,"enabled":True,"executable":str(exe),"args":__import__("shlex").split(self.args.get(),posix=False),"working_directory":str(work),"image_path":self.image.get().strip()}
         ROOT.mkdir(parents=True,exist_ok=True);GAMES.write_text(json.dumps({"games":self.games},indent=2),encoding="utf-8")
         self.refresh_games()
