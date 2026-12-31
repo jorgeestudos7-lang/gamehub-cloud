@@ -208,7 +208,9 @@ class Manager(tk.Tk):
             self.games.pop(gid);GAMES.write_text(json.dumps({"games":self.games},indent=2),encoding="utf-8");self.refresh_games()
     def start_worker(self):
         if self.worker and self.worker.poll() is None:messagebox.showinfo(APP,"Host já está em execução.");return
-        if not CONFIG.exists():self.save_host()
+        if not CONFIG.exists():
+            self.save_host()
+            if not CONFIG.exists(): return
         exe=Path(sys.executable)
         try:self.worker=subprocess.Popen([str(exe),"--worker"],cwd=str(exe.parent),creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         except Exception as e:messagebox.showerror(APP,"Não foi possível iniciar o host: "+str(e));return
