@@ -5,6 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+Environment=SKYHUB_AGENT_CONFIG=%h/.config/skyhub/agent.json
 ExecStart=/usr/bin/python3 %h/.local/share/skyhub-manager/agent/skyhub-communication.py
 Restart=always
 RestartSec=5
