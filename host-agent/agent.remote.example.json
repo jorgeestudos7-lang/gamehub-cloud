@@ -1,0 +1,7 @@
+{
+  "games_root": "/srv/skyhub/games",
+  "registry": "/etc/skyhub/games.json",
+  "cloud_url": "https://gamehub-cloud.vercel.app",
+  "host_id": "PREENCHER_UUID_DO_HOST",
+  "host_token": "PREENCHER_TOKEN_SEGURO_GERADO_PARA_ESTE_HOST"
+}
