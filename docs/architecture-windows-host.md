@@ -1,26 +1,47 @@
-# Sky Hub Games Cloud — host Windows
+# Sky Hub Games Cloud — host Windows 10
 
-## Primeira entrega
+## Componentes do host
 
-host-agent/windows contém instalador PowerShell e executor local de perfis allowlist para preparar o Windows como computador host.
+- `install-windows.ps1`: prepara diretórios e ACLs do host Windows 10 x64.
+- `skyhub-agent.ps1`: executor local antigo, com allowlist de jogos.
+- `stream_host.py`: host WebRTC empacotado como `SkyHub-Stream-Host.exe` no instalador.
+- `configure-stream-host.ps1`: grava URL, ID do host e token no perfil do usuário Windows.
+- `games.json`: registro local de jogos permitido, mantido por administrador.
+- `SkyHub-Host-Setup.iss`: empacota o host e dependências no instalador Inno Setup.
 
-## Componentes
+O processo de streaming roda na sessão interativa do usuário Windows, não como serviço, para acessar desktop, áudio e entrada. O host faz polling HTTPS de comandos autenticados e nunca abre uma porta HTTP de controle.
 
-- install-windows.ps1: valida Windows 10 x64, alerta sobre fim do suporte, cria diretórios e ACLs.
-- skyhub-agent.ps1: lista perfis, inicia perfil autorizado e encerra sessão local registrada.
-- games.json: registro administrado no host.
-- uninstall-windows.ps1: remove agente e atalho; preserva jogos por padrão.
+## Fluxo de sessão beta
 
-O agente roda como usuário interativo, não como serviço, para preservar desktop, GPU e áudio.
+1. Um administrador registra o host e copia a credencial individual.
+2. O host Windows é configurado e inicia heartbeat pelo endpoint `/api/host-agent`.
+3. O painel de operações cria uma sessão de teste para jogador, jogo e host online.
+4. O host recebe apenas o ID/slug do jogo, valida o perfil na allowlist local e inicia o executável.
+5. O navegador autenticado do dono da sessão publica uma oferta SDP; o host responde com SDP por endpoints protegidos por credenciais do host.
+6. A mídia segue diretamente por WebRTC P2P: captura de tela, áudio WASAPI loopback e DataChannel de teclado/mouse.
 
-## Segurança e limites
+O SDP é armazenado temporariamente na tabela `game_session_signals`, protegida por RLS sem acesso direto de anon/authenticated. Os endpoints server-side validam a propriedade da sessão ou a credencial vinculada ao host.
 
-Não há listener de rede ou execução remota. Jogador não fornece executável, caminho, argumentos ou variáveis de ambiente. Executável e diretório de trabalho devem permanecer em games_root. Sessões registram UUID, PID e horário de início. Ainda não há sandbox forte, isolamento multiusuário, mTLS, autorização remota ou quotas.
+## Escopo e limites da versão beta
 
-## Streaming — próxima etapa
+- Windows 10 x64; captura do monitor principal em 1280×720, com codificação WebRTC por software.
+- Áudio do dispositivo padrão via WASAPI loopback quando suportado pelo driver.
+- Teclado e mouse via DataChannel; gamepad ainda não está incluído.
+- STUN público para conexão direta. TURN não foi configurado, portanto NAT restritivo, CGNAT ou firewall podem impedir a conexão.
+- Uma sessão ocupada por vez, conforme índice de exclusividade da base.
+- Sessões criadas pelo painel administrativo são testes sem cobrança automática por tempo.
+- Sem encoder de hardware NVENC/AMF/QSV, bitrate adaptativo, múltiplos monitores, HDR ou reconexão transparente.
+- O host transmite a tela principal inteira; fechar janelas e notificações privadas antes de iniciar.
+- Não há sandbox forte para o jogo; só são aceitos perfis configurados localmente e caminhos confinados a `C:\SkyHub\Games`.
 
-Validar GPU e encoder (NVENC, AMF ou Intel Quick Sync), captura de tela/áudio, transporte de baixa latência, player web com teclado/mouse/Gamepad API, TURN/STUN, tokens de sessão, reconexão e testes reais.
+## Segurança
 
-Sunshine pode ser avaliado, mas seu modelo usual utiliza clientes Moonlight. A interface web do Sunshine configura e pareia; não substitui o player web Sky Hub. Verificar a matriz de sistemas operacionais da versão escolhida antes de automatizar sua instalação no Windows 10.
+- O token de host é armazenado como hash no banco; o arquivo local fica no perfil do usuário Windows.
+- O host usa HTTPS para controle e WebRTC para mídia; não encaminhe portas do roteador.
+- O browser só sinaliza sessões pertencentes ao usuário autenticado.
+- O host só aceita jogos habilitados no arquivo local; nunca aceita comando, caminho ou argumento arbitrário do navegador.
+- O Windows 10 encerrou suporte geral em 14/10/2025. O instalador avisa, mas não remove nem contorna a necessidade de atualizações de segurança.
 
-Esta entrega não abre portas de firewall, não instala driver de gamepad e não publica o host na internet.
+## Validação pendente
+
+GitHub Actions compila o executável Windows e o instalador. Ainda são necessários testes em hardware Windows 10 real, diferentes GPUs/drivers, áudio WASAPI, redes domésticas/CGNAT e latência sob carga. A compilação em runner Windows não substitui validação de ponta a ponta.
