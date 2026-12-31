@@ -3,7 +3,7 @@
 from __future__ import annotations
 import datetime, json, os, shutil, sqlite3, subprocess, sys, time
 from pathlib import Path
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QFormLayout, QLineEdit, QPushButton, QLabel, QTabWidget, QMessageBox, QPlainTextEdit,
     QTableWidget, QTableWidgetItem, QHeaderView, QDialog, QDialogButtonBox, QSpinBox,
