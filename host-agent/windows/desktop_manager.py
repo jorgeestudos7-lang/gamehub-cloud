@@ -134,7 +134,17 @@ class Manager(tk.Tk):
             self.exe.set(p); self.workdir.set(str(Path(p).parent))
             if not self.gid.get(): self.gid.set(Path(p).parent.name.lower().replace(" ","-"))
             if not self.gtitle.get(): self.gtitle.set(Path(p).parent.name)
-    def choose_game_folder(self):\n        p=filedialog.askdirectory(initialdir=self.rootdir.get() or None)\n        if p:\n            self.workdir.set(p)\n            if not self.exe.get(): self.exe.set(str(Path(p)))\n            if not self.gid.get(): self.gid.set(Path(p).name.lower().replace(" ","-"))\n            if not self.gtitle.get(): self.gtitle.set(Path(p).name)\n    def choose_image(self):\n        p=filedialog.askopenfilename(filetypes=[("Imagens","*.png;*.jpg;*.jpeg;*.webp"),("Todos os arquivos","*.*")])\n        if p:self.image.set(p)\n    def save_host(self):
+    def choose_game_folder(self):
+        p=filedialog.askdirectory(initialdir=self.rootdir.get() or None)
+        if p:
+            self.workdir.set(p)
+            if not self.exe.get(): self.exe.set(str(Path(p)))
+            if not self.gid.get(): self.gid.set(Path(p).name.lower().replace(" ","-"))
+            if not self.gtitle.get(): self.gtitle.set(Path(p).name)
+    def choose_image(self):
+        p=filedialog.askopenfilename(filetypes=[("Imagens","*.png;*.jpg;*.jpeg;*.webp"),("Todos os arquivos","*.*")])
+        if p:self.image.set(p)
+    def save_host(self):
         url=self.url.get().strip().rstrip("/")
         if not url.startswith("https://") or not self.hostid.get().strip() or len(self.token.get().strip())<40:
             messagebox.showerror(APP,"Informe URL HTTPS, ID e token válidos."); return
@@ -158,7 +168,8 @@ class Manager(tk.Tk):
             http(self.supabase_base()+"/auth/v1/otp", "POST", {"email":email,"create_user":False},
                  {"apikey":self.config_data.get("supabase_anon_key",""),"Content-Type":"application/json"})
             self.admin_email=email; messagebox.showinfo(APP,"Se o e-mail estiver cadastrado, o código foi enviado. Confira a caixa de entrada e o spam.")
-        except Exception as e: messagebox.showerror(APP,"Não foi possível enviar o código. Verifique URL e chave pública do Supabase.\n"+str(e))
+        except Exception as e: messagebox.showerror(APP,"Não foi possível enviar o código. Verifique URL e chave pública do Supabase.
+"+str(e))
     def verify_otp(self):
         try:
             data=http(self.supabase_base()+"/auth/v1/verify", "POST", {"email":self.admin_email,"token":self.otp.get().strip(),"type":"email"},
@@ -188,7 +199,16 @@ class Manager(tk.Tk):
         if not sel:return
         gid=sorted(self.games)[sel[0]];p=self.games[gid]
         self.gid.set(gid);self.gtitle.set(p.get("title",gid));self.exe.set(p.get("executable",""));self.workdir.set(p.get("working_directory",""));self.args.set(" ".join(p.get("args",[])));self.image.set(p.get("image_path",""))
-    def upload_cover(self,gid):\n        path=Path(self.image.get().strip()).resolve()\n        if not path.is_file(): raise ValueError("Selecione uma imagem de capa existente.")\n        if path.suffix.lower() not in (".png",".jpg",".jpeg",".webp"): raise ValueError("Formato de imagem não suportado.")\n        mime={".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp"}[path.suffix.lower()]\n        key=f"{gid}/{path.name}"\n        req=urllib.request.Request(self.supabase_base()+"/storage/v1/object/game-covers/"+key,data=path.read_bytes(),method="POST",headers={"apikey":self.config_data.get("supabase_anon_key",""),"Authorization":"Bearer "+self.access_token,"Content-Type":mime,"x-upsert":"true"})\n        with urllib.request.urlopen(req,timeout=60): pass\n        return self.supabase_base()+"/storage/v1/object/public/game-covers/"+key\n    def add_game(self):
+    def upload_cover(self,gid):
+        path=Path(self.image.get().strip()).resolve()
+        if not path.is_file(): raise ValueError("Selecione uma imagem de capa existente.")
+        if path.suffix.lower() not in (".png",".jpg",".jpeg",".webp"): raise ValueError("Formato de imagem não suportado.")
+        mime={".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp"}[path.suffix.lower()]
+        key=f"{gid}/{path.name}"
+        req=urllib.request.Request(self.supabase_base()+"/storage/v1/object/game-covers/"+key,data=path.read_bytes(),method="POST",headers={"apikey":self.config_data.get("supabase_anon_key",""),"Authorization":"Bearer "+self.access_token,"Content-Type":mime,"x-upsert":"true"})
+        with urllib.request.urlopen(req,timeout=60): pass
+        return self.supabase_base()+"/storage/v1/object/public/game-covers/"+key
+    def add_game(self):
         gid=self.gid.get().strip().lower();exe=Path(self.exe.get().strip());root=Path(self.rootdir.get()).resolve()
         if not gid or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for c in gid):messagebox.showerror(APP,"ID inválido. Use slug com letras, números e hífen.");return
         try:exe=exe.resolve();work=Path(self.workdir.get().strip() or exe.parent).resolve()
@@ -201,7 +221,8 @@ class Manager(tk.Tk):
                 payload={"slug":gid,"title":title,"description":"Jogo cadastrado pelo Gerenciador Windows.","genre":None,"platform":"Windows","image_url":self.upload_cover(gid) if self.image.get().strip() else None,"image_alt":None,"image_source_url":None,"image_credit":None,"enabled":True,"published":True,"sort_order":100}
                 http(self.supabase_base()+"/rest/v1/games?on_conflict=slug","POST",payload,{**self.auth_headers(),"Prefer":"resolution=merge-duplicates,return=representation"})
             except Exception as e:
-                messagebox.showerror(APP,"Não foi possível registrar no catálogo web. O perfil local não foi salvo.\n"+str(e));return
+                messagebox.showerror(APP,"Não foi possível registrar no catálogo web. O perfil local não foi salvo.
+"+str(e));return
         self.games[gid]={"title":title,"enabled":True,"executable":str(exe),"args":__import__("shlex").split(self.args.get(),posix=False),"working_directory":str(work),"image_path":self.image.get().strip()}
         ROOT.mkdir(parents=True,exist_ok=True);GAMES.write_text(json.dumps({"games":self.games},indent=2),encoding="utf-8")
         self.refresh_games()
@@ -228,7 +249,9 @@ class Manager(tk.Tk):
         running=bool(self.worker and self.worker.poll() is None)
         label="● Host em execução" if running else "● Host parado / aguardando início"
         self.status.configure(text=label);self.stream_info.configure(text=label)
-        self.home_info.configure(text=f"Servidor: {self.config_data.get('cloud_url','não configurado')}\nJogos locais: {len(self.games)}\nAgente de streaming: {'em execução' if running else 'parado'}")
+        self.home_info.configure(text=f"Servidor: {self.config_data.get('cloud_url','não configurado')}
+Jogos locais: {len(self.games)}
+Agente de streaming: {'em execução' if running else 'parado'}")
 
 if __name__=="__main__":
     if "--worker" in sys.argv:
