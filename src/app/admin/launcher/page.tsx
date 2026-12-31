@@ -128,7 +128,8 @@ export default function LauncherAdminPage() {
       <article><span>HOSTS CADASTRADOS</span><strong>{hosts.length}</strong></article>
       <article><span>HOSTS ONLINE</span><strong>{hosts.filter(h => h.status === "ready" || h.status === "busy").length}</strong></article>
     </section>
-    <section className="admin-single-panel">
+    </>}
+    {activeModule === "wallet" && <section className="admin-single-panel">
       <span className="admin-eyebrow">CARTEIRA DO JOGADOR</span><h2>Adicionar ou descontar créditos</h2>
       <p>Todo ajuste exige motivo e gera um lançamento de auditoria no extrato. O saldo nunca pode ficar negativo.</p>
       <form className="admin-form" onSubmit={adjustWallet}>
@@ -141,7 +142,8 @@ export default function LauncherAdminPage() {
         <button type="submit" disabled={busy || !selected}>{busy ? "Processando..." : direction === "credit" ? "Adicionar créditos" : "Descontar créditos"}</button>
       </form>
     </section>
-    <section className="admin-single-panel">
+    </section>}
+    {activeModule === "sessions" && <section className="admin-single-panel">
       <span className="admin-eyebrow">SESSÕES E CONTROLE DO HOST</span><h2>Sessões de jogo</h2>
       <p>O encerramento de uma sessão ativa envia o estado para <code>stopping</code>. A finalização do processo no CachyOS depende do agente conectado, que ainda será integrado.</p>
       {active.length === 0 ? <p className="admin-hint">Nenhuma sessão pendente ou ativa.</p> : <div className="admin-user-list">{active.map(s => <article key={s.id}>
@@ -149,11 +151,14 @@ export default function LauncherAdminPage() {
         <button className="admin-secondary" type="button" disabled={busy || s.status === "stopping"} onClick={() => void stopSession(s)}>{s.status === "queued" ? "Cancelar fila" : "Bloquear / encerrar sessão"}</button>
       </article>)}</div>}
     </section>
-    <section className="admin-single-panel">
+    </section>}
+    {activeModule === "players" && <section className="admin-single-panel">
       <span className="admin-eyebrow">DIRETÓRIO DE JOGADORES</span><h2>Usuários e saldos</h2>
       <input aria-label="Buscar jogador" value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar por nome ou e-mail..." />
       <div className="admin-user-list">{filteredPlayers.map(p => <article key={p.id}><div><strong>{p.display_name || "Jogador sem nome"}</strong><span>{p.email || "E-mail não disponível"}</span><small>{p.is_admin ? "Administrador" : "Jogador"} • Cadastro {new Date(p.created_at).toLocaleDateString("pt-BR")}</small></div><strong>{money(p.wallet_balance_cents)}</strong></article>)}</div>
     </section>
+    </section>}
+    {activeModule === "hosts" && <>
     <section className="admin-single-panel">
       <span className="admin-eyebrow">PAREAMENTO SEGURO</span><h2>Registrar host CachyOS</h2>
       <p>Gere uma credencial individual para este computador. O token é mostrado uma única vez e deve ser inserido na aba Configurações do Host Manager.</p>
@@ -168,6 +173,7 @@ export default function LauncherAdminPage() {
       <p>Os hosts cadastrados acima passam a reportar presença quando o agente autenticado é iniciado no CachyOS.</p>
       {hosts.length === 0 ? <p className="admin-hint">Nenhum host reportou presença ao Supabase.</p> : <div className="admin-user-list">{hosts.map(h => <article key={h.id}><div><strong>{h.name}</strong><span>Último heartbeat: {h.last_heartbeat_at ? new Date(h.last_heartbeat_at).toLocaleString("pt-BR") : "Nunca"}</span></div><span className="admin-role">{h.status === "maintenance" ? "maintenance" : h.last_heartbeat_at && Date.now() - Date.parse(h.last_heartbeat_at) < 45000 ? h.status : "offline"}</span></article>)}</div>}
     </section>
+    </>}
     {message && <p className="admin-message admin-global-message">{message}</p>}
     <footer className="admin-footnote">Operações administrativas protegidas por Supabase Auth, app_metadata.role e funções SQL com verificação de autorização.</footer>
   </main>;
