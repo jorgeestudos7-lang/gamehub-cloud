@@ -20,14 +20,17 @@ class Manager(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Sky Hub • Gerenciador Windows")
-        self.geometry("920x680"); self.minsize(780, 580)
+        self.geometry("1120x820"); self.minsize(980, 700)
         self.configure(bg="#101827")
         self.access_token = ""; self.admin_email = ""; self.games = {}
         self.worker = None
         self.config_data = self.read_config()
         self.style = ttk.Style(self); self.style.theme_use("clam")
         self.style.configure("TNotebook", background="#101827", borderwidth=0)
-        self.style.configure("TNotebook.Tab", padding=(16, 9))
+        self.style.configure("TNotebook.Tab", padding=(20, 13), font=("Segoe UI", 10, "bold"))
+        self.style.configure("TButton", padding=(12, 9), font=("Segoe UI", 9, "bold"))
+        self.style.configure("TEntry", padding=7)
+        self.style.configure("TLabel", background="#172235", foreground="#edf2fa", font=("Segoe UI", 10))
         self.style.configure("TFrame", background="#172235")
         self.style.configure("TLabel", background="#172235", foreground="#edf2fa", font=("Segoe UI", 10))
         self.style.configure("Title.TLabel", font=("Segoe UI", 19, "bold"))
@@ -84,10 +87,10 @@ class Manager(tk.Tk):
         ttk.Button(self.connection,text="Selecionar pasta raiz",command=self.choose_root).pack(anchor="w",pady=6)
         ttk.Button(self.connection,text="Salvar conexão do host",command=self.save_host).pack(anchor="w",pady=8)
         ttk.Separator(self.connection).pack(fill="x",pady=14)
-        ttk.Label(self.connection,text="Autenticação administrativa por e-mail",style="Title.TLabel").pack(anchor="w")
+        ttk.Label(self.connection,text="Acesso administrativo — código por e-mail",style="Title.TLabel").pack(anchor="w")
         ttk.Label(self.connection,text="Use o mesmo e-mail de administrador cadastrado no Sky Hub. O código de uso único será enviado pelo Supabase Auth; não há senha local.").pack(anchor="w",pady=6)
-        self.email=tk.StringVar(); ttk.Entry(self.connection,textvariable=self.email,width=55).pack(anchor="w",pady=5)
-        self.otp=tk.StringVar(); ttk.Entry(self.connection,textvariable=self.otp,width=25).pack(anchor="w",pady=5)
+        self.email=tk.StringVar(); ttk.Label(self.connection,text="E-mail do administrador").pack(anchor="w",pady=(10,2)); ttk.Entry(self.connection,textvariable=self.email,width=55).pack(anchor="w",pady=5)
+        self.otp=tk.StringVar(); ttk.Label(self.connection,text="Código de 6 dígitos recebido").pack(anchor="w",pady=(8,2)); ttk.Entry(self.connection,textvariable=self.otp,width=25).pack(anchor="w",pady=5)
         row=ttk.Frame(self.connection); row.pack(anchor="w")
         ttk.Button(row,text="Enviar código",command=self.send_otp).pack(side="left",padx=3)
         ttk.Button(row,text="Confirmar código",command=self.verify_otp).pack(side="left",padx=3)
@@ -100,12 +103,14 @@ class Manager(tk.Tk):
         self.game_list=tk.Listbox(self.catalog,height=12,background="#0e1725",foreground="#edf2fa",selectbackground="#2456a6",borderwidth=0)
         self.game_list.pack(fill="both",expand=True,pady=8)
         form=ttk.Frame(self.catalog); form.pack(fill="x")
-        self.gid=tk.StringVar(); self.gtitle=tk.StringVar(); self.exe=tk.StringVar(); self.workdir=tk.StringVar(); self.args=tk.StringVar()
-        fields=[("ID / slug do catálogo",self.gid),("Nome para exibição",self.gtitle),("Executável .exe",self.exe),("Diretório de trabalho",self.workdir),("Argumentos (separados por espaço)",self.args)]
+        self.gid=tk.StringVar(); self.gtitle=tk.StringVar(); self.exe=tk.StringVar(); self.workdir=tk.StringVar(); self.args=tk.StringVar(); self.image=tk.StringVar()
+        fields=[("ID / slug do catálogo",self.gid),("Nome para exibição",self.gtitle),("Arquivo de inicialização (.exe ou outro)",self.exe),("Pasta de trabalho do jogo",self.workdir),("Argumentos de inicialização",self.args),("Imagem de capa do jogo",self.image)]
         for label,var in fields:
             ttk.Label(form,text=label).pack(anchor="w",pady=(5,1)); ttk.Entry(form,textvariable=var).pack(fill="x")
         row=ttk.Frame(self.catalog); row.pack(anchor="w",pady=8)
-        ttk.Button(row,text="Procurar .exe",command=self.choose_exe).pack(side="left",padx=3)
+        ttk.Button(row,text="Selecionar arquivo",command=self.choose_exe).pack(side="left",padx=3)
+        ttk.Button(row,text="Selecionar pasta do jogo",command=self.choose_game_folder).pack(side="left",padx=3)
+        ttk.Button(row,text="Selecionar capa / foto",command=self.choose_image).pack(side="left",padx=3)
         ttk.Button(row,text="Adicionar / atualizar jogo",command=self.add_game).pack(side="left",padx=3)
         ttk.Button(row,text="Remover jogo",command=self.remove_game).pack(side="left",padx=3)
         ttk.Button(row,text="Recarregar",command=self.refresh_games).pack(side="left",padx=3)
@@ -124,12 +129,12 @@ class Manager(tk.Tk):
         p=filedialog.askdirectory()
         if p:self.rootdir.set(p)
     def choose_exe(self):
-        p=filedialog.askopenfilename(filetypes=[("Executável Windows","*.exe")])
+        p=filedialog.askopenfilename(filetypes=[("Arquivos de inicialização","*.exe;*.bat;*.cmd;*.lnk"),("Todos os arquivos","*.*")])
         if p:
             self.exe.set(p); self.workdir.set(str(Path(p).parent))
             if not self.gid.get(): self.gid.set(Path(p).parent.name.lower().replace(" ","-"))
             if not self.gtitle.get(): self.gtitle.set(Path(p).parent.name)
-    def save_host(self):
+    def choose_game_folder(self):\n        p=filedialog.askdirectory(initialdir=self.rootdir.get() or None)\n        if p:\n            self.workdir.set(p)\n            if not self.exe.get(): self.exe.set(str(Path(p)))\n            if not self.gid.get(): self.gid.set(Path(p).name.lower().replace(" ","-"))\n            if not self.gtitle.get(): self.gtitle.set(Path(p).name)\n    def choose_image(self):\n        p=filedialog.askopenfilename(filetypes=[("Imagens","*.png;*.jpg;*.jpeg;*.webp"),("Todos os arquivos","*.*")])\n        if p:self.image.set(p)\n    def save_host(self):
         url=self.url.get().strip().rstrip("/")
         if not url.startswith("https://") or not self.hostid.get().strip() or len(self.token.get().strip())<40:
             messagebox.showerror(APP,"Informe URL HTTPS, ID e token válidos."); return
@@ -182,25 +187,25 @@ class Manager(tk.Tk):
         sel=self.game_list.curselection()
         if not sel:return
         gid=sorted(self.games)[sel[0]];p=self.games[gid]
-        self.gid.set(gid);self.gtitle.set(p.get("title",gid));self.exe.set(p.get("executable",""));self.workdir.set(p.get("working_directory",""));self.args.set(" ".join(p.get("args",[])))
-    def add_game(self):
+        self.gid.set(gid);self.gtitle.set(p.get("title",gid));self.exe.set(p.get("executable",""));self.workdir.set(p.get("working_directory",""));self.args.set(" ".join(p.get("args",[])));self.image.set(p.get("image_path",""))
+    def upload_cover(self,gid):\n        path=Path(self.image.get().strip()).resolve()\n        if not path.is_file(): raise ValueError("Selecione uma imagem de capa existente.")\n        if path.suffix.lower() not in (".png",".jpg",".jpeg",".webp"): raise ValueError("Formato de imagem não suportado.")\n        mime={".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp"}[path.suffix.lower()]\n        key=f"{gid}/{path.name}"\n        req=urllib.request.Request(self.supabase_base()+"/storage/v1/object/game-covers/"+key,data=path.read_bytes(),method="POST",headers={"apikey":self.config_data.get("supabase_anon_key",""),"Authorization":"Bearer "+self.access_token,"Content-Type":mime,"x-upsert":"true"})\n        with urllib.request.urlopen(req,timeout=60): pass\n        return self.supabase_base()+"/storage/v1/object/public/game-covers/"+key\n    def add_game(self):
         gid=self.gid.get().strip().lower();exe=Path(self.exe.get().strip());root=Path(self.rootdir.get()).resolve()
         if not gid or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for c in gid):messagebox.showerror(APP,"ID inválido. Use slug com letras, números e hífen.");return
         try:exe=exe.resolve();work=Path(self.workdir.get().strip() or exe.parent).resolve()
         except Exception:messagebox.showerror(APP,"Caminho inválido.");return
-        if not exe.is_file() or exe.suffix.lower()!=".exe" or (root not in exe.parents and exe!=root) or (root not in work.parents and work!=root) or not work.is_dir():
+        if not exe.exists() or (root not in exe.parents and exe!=root) or (root not in work.parents and work!=root) or not work.is_dir():
             messagebox.showerror(APP,"O .exe e a pasta de trabalho precisam existir dentro da pasta raiz permitida.");return
         title=self.gtitle.get().strip() or gid
         if self.access_token:
             try:
-                payload={"slug":gid,"title":title,"description":"Jogo cadastrado pelo Gerenciador Windows.","genre":None,"platform":"Windows","image_url":None,"image_alt":None,"image_source_url":None,"image_credit":None,"enabled":True,"published":False,"sort_order":100}
+                payload={"slug":gid,"title":title,"description":"Jogo cadastrado pelo Gerenciador Windows.","genre":None,"platform":"Windows","image_url":self.upload_cover(gid) if self.image.get().strip() else None,"image_alt":None,"image_source_url":None,"image_credit":None,"enabled":True,"published":True,"sort_order":100}
                 http(self.supabase_base()+"/rest/v1/games?on_conflict=slug","POST",payload,{**self.auth_headers(),"Prefer":"resolution=merge-duplicates,return=representation"})
             except Exception as e:
                 messagebox.showerror(APP,"Não foi possível registrar no catálogo web. O perfil local não foi salvo.\n"+str(e));return
-        self.games[gid]={"title":title,"enabled":True,"executable":str(exe),"args":self.args.get().split(),"working_directory":str(work)}
+        self.games[gid]={"title":title,"enabled":True,"executable":str(exe),"args":__import__("shlex").split(self.args.get(),posix=False),"working_directory":str(work),"image_path":self.image.get().strip()}
         ROOT.mkdir(parents=True,exist_ok=True);GAMES.write_text(json.dumps({"games":self.games},indent=2),encoding="utf-8")
         self.refresh_games()
-        messagebox.showinfo(APP,"Jogo registrado no catálogo web como rascunho (não publicado) e perfil local salvo." if self.access_token else "Perfil local salvo. Entre como administrador para registrar o jogo também no catálogo web.")
+        messagebox.showinfo(APP,"Jogo sincronizado e publicado no catálogo web; perfil local salvo." if self.access_token else "Perfil local salvo. Entre como administrador para sincronizar e publicar no catálogo web.")
     def remove_game(self):
         gid=self.gid.get().strip()
         if gid not in self.games:return
