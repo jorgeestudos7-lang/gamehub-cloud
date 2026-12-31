@@ -1,53 +1,63 @@
-# Sky Hub Host Agent — Windows 10
+# Sky Hub Streaming Host — Windows 10 x64
 
-Instalador inicial do agente local para computadores Windows 10 x64 que atuarão como hosts.
+Host de streaming WebRTC para Windows 10 x64. O computador executa o jogo localmente e envia vídeo e áudio ao player web Sky Hub, recebendo teclado e mouse pelo canal de dados WebRTC.
 
-## O que esta versão faz
+## O que esta versão implementa
 
-- Instala em C:\ProgramData\SkyHub\HostAgent e cria C:\SkyHub\Games.
-- Cria atalho na Área de Trabalho.
-- Usa allowlist de jogos, caminho absoluto e confinamento ao diretório de jogos.
-- Inicia um jogo por ID autorizado e encerra sessão registrada por UUID.
-- Não instala Sunshine, não abre portas, não recebe comandos da internet e não transmite áudio/vídeo.
+- Captura a tela principal do Windows e transmite vídeo por WebRTC (VP8).
+- Captura o áudio de saída do Windows via WASAPI loopback quando o dispositivo permite.
+- Recebe teclado e mouse do navegador pelo DataChannel.
+- Conecta ao backend Sky Hub por HTTPS com token individual do host.
+- Só inicia IDs de jogos presentes em `C:\ProgramData\SkyHub\HostAgent\games.json` e habilitados.
+- Executa o jogo na sessão interativa do usuário; não instala serviço de sistema.
+- Usa STUN público para tentativa de conexão direta entre host e navegador.
 
-**Esta é a base local do host, não uma integração de cloud gaming concluída.**
+## Limitações importantes desta primeira versão
 
-## Requisitos
-
-Windows 10 x64, preferencialmente 22H2/build 19045, e PowerShell 5.1.
-O suporte geral do Windows 10 terminou em 14/10/2025. Use ESU quando elegível e planeje migrar para um sistema com suporte. Não exponha um host desatualizado diretamente à internet.
+- É uma versão beta técnica, não uma promessa de compatibilidade universal. A compatibilidade do processo de captura depende de drivers, GPU, áudio e permissões do Windows.
+- A conexão P2P pode falhar em redes com NAT restritivo, CGNAT ou firewall; TURN ainda não está configurado.
+- O vídeo usa codificação WebRTC por software e resolução inicial 1280×720; desempenho varia conforme CPU/GPU e jogo.
+- Captura somente o monitor principal. Feche janelas e notificações privadas antes de transmitir.
+- Entrada inicial cobre teclado e mouse; gamepad, múltiplos monitores, HDR, encoder NVENC/AMF/QSV, bitrate adaptativo e reconexão transparente ainda não estão implementados.
+- A sessão de teste criada pelo painel administrativo não desconta créditos nem calcula cobrança por duração.
+- O Windows 10 encerrou o suporte geral em 14/10/2025. Este instalador não remove avisos de compatibilidade nem substitui atualizações de segurança.
 
 ## Instalação
 
-1. Baixe ou clone o repositório.
-2. Abra PowerShell como Administrador.
-3. Acesse host-agent\windows.
-4. Execute:
-   
-   Set-ExecutionPolicy -Scope Process Bypass
-   .\install-windows.ps1
+1. Execute `SkyHub-Streaming-Host-Setup.exe` como Administrador.
+2. No painel Sky Hub, abra **Administração → Operações → Hosts e conexão** e cadastre este computador. Copie o ID e o token gerados.
+3. No menu Iniciar, abra **Configurar conexão Sky Hub** e informe:
+   - URL: `https://gamehub-cloud.vercel.app`
+   - ID do host
+   - Token de pareamento
+4. Cadastre jogos em `C:\ProgramData\SkyHub\HostAgent\games.json`. Use `games.example.json` como modelo. Cada executável e diretório de trabalho deve ficar dentro de `C:\SkyHub\Games`; habilite apenas jogos instalados e licenciados.
+5. Entre no Windows com o usuário que executará os jogos e inicie **Sky Hub Stream Host** pela Área de Trabalho. Mantenha a janela aberta durante as sessões.
 
-5. Leia o aviso e digite SIM para confirmar.
+As credenciais do host ficam em `%LOCALAPPDATA%\SkyHub\HostAgent\stream-agent.json`, protegidas pelas permissões da conta Windows. Não compartilhe esse arquivo nem o token.
 
-## Cadastrar jogos
+## Iniciar uma sessão de teste
 
-Edite C:\ProgramData\SkyHub\HostAgent\games.json como administrador. Use games.example.json como modelo, alterando ID e caminhos para jogos instalados dentro de C:\SkyHub\Games. Mantenha enabled como false até validar licença, compatibilidade e execução local.
+1. Deixe o host conectado e confirme que aparece como **online** em Operações.
+2. Abra **Streaming WebRTC** no painel administrativo.
+3. Selecione jogador, jogo habilitado e host online; crie a sessão de teste.
+4. Compartilhe o link do player com o jogador. O jogador precisa estar autenticado na própria conta Sky Hub.
 
-## Comandos
+## Segurança
 
-No PowerShell do usuário que executará o jogo:
+- O host não aceita executáveis, comandos, argumentos ou caminhos enviados pelo navegador. O servidor só encaminha IDs de jogos configurados localmente.
+- O token de host é armazenado como hash no backend e mantido no perfil local do usuário Windows.
+- Não encaminhe portas do roteador para o computador host. O transporte de mídia tenta conexão WebRTC direta.
+- O DataChannel aceita apenas teclas mapeadas e movimentos/cliques de mouse.
+- Este beta não deve ser exposto em computadores compartilhados nem em sessões Windows com dados pessoais abertos.
 
-   $agent = "$env:ProgramData\SkyHub\HostAgent\skyhub-agent.ps1"
-   & $agent list
-   & $agent start exemplo-jogo
-   & $agent stop-session "UUID-retornado-no-start"
+## Diagnóstico
 
-O processo roda na sessão interativa do usuário para acessar desktop, GPU e áudio. Não é um serviço Windows e ainda não oferece sandbox completa ou uso multiusuário simultâneo.
+- Se o host não ficar online, confira URL, ID, token, acesso HTTPS e se o executável está em execução.
+- Se a sessão não iniciar, confira o ID do jogo e os caminhos em `games.json`.
+- Se a tela não chegar ao navegador, a rede pode exigir TURN; STUN sozinho não atravessa todos os tipos de NAT.
+- Se não houver áudio, verifique o dispositivo de saída padrão do Windows e se WASAPI loopback é suportado pelo driver.
+- Se a captura ficar lenta, teste um jogo menos exigente e feche programas em segundo plano.
 
 ## Remoção
 
-Como Administrador, execute .\uninstall-windows.ps1. Os jogos são preservados. Use -RemoveGameFiles somente se também quiser apagá-los.
-
-## Próxima etapa: streaming no navegador
-
-Sunshine é um host voltado a clientes Moonlight. Sua interface web é para configuração e pareamento, não é um player de jogos no navegador. Antes de incluí-lo no instalador, precisamos validar a compatibilidade da versão com Windows 10 e escolher uma solução que entregue vídeo, áudio e controles ao player web Sky Hub. Esta versão não abre portas no firewall nem no roteador.
+Execute o desinstalador do Windows. Os jogos e as credenciais no perfil do usuário não são apagados automaticamente; remova-os manualmente se desejar.
