@@ -4,12 +4,15 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 APP_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/skyhub-manager"
 BIN_HOME="$HOME/.local/bin"
 DESKTOP_HOME="$HOME/.local/share/applications"
-mkdir -p "$APP_HOME/app" "$BIN_HOME" "$DESKTOP_HOME"
+mkdir -p "$APP_HOME/app" "$APP_HOME/agent" "$BIN_HOME" "$DESKTOP_HOME" "$HOME/.config/systemd/user"
 command -v python3 >/dev/null || { echo "Python 3 não encontrado. Instale com: sudo pacman -S python"; exit 1; }
 python3 -m venv "$APP_HOME/venv"
 "$APP_HOME/venv/bin/python" -m pip install --upgrade pip
 "$APP_HOME/venv/bin/pip" install -r "$ROOT/requirements.txt"
 install -m 0644 "$ROOT/skyhub_manager.py" "$APP_HOME/app/skyhub_manager.py"
+install -m 0755 "$ROOT/../host-agent/skyhub-communication.py" "$APP_HOME/agent/skyhub-communication.py"
+install -m 0644 "$ROOT/../host-agent/skyhub-communication.service" "$HOME/.config/systemd/user/skyhub-communication.service"
+systemctl --user daemon-reload
 cat > "$BIN_HOME/skyhub-host-manager" <<EOF
 #!/usr/bin/env bash
 exec "$APP_HOME/venv/bin/python" "$APP_HOME/app/skyhub_manager.py" "\$@"
