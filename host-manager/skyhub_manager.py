@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sky Hub Host Manager: native CachyOS administration desktop."""
 from __future__ import annotations
-import json, os, shutil, sqlite3, subprocess, sys, time
+import datetime, json, os, shutil, sqlite3, subprocess, sys, time
 from pathlib import Path
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -84,7 +84,8 @@ class Manager(QMainWindow):
         self.tabs=QTabWidget(); self.setCentralWidget(self.tabs)
         self.build_overview(); self.build_communication(); self.build_games(); self.build_sessions(); self.build_users(); self.build_settings(); self.build_audit()
         self.timer=QTimer(self); self.timer.timeout.connect(self.refresh_overview); self.timer.start(5000)
-        self.refresh_overview(); self.refresh_games(); self.refresh_audit()
+        self.remote_timer=QTimer(self); self.remote_timer.timeout.connect(self.refresh_remote_status); self.remote_timer.start(15000)
+        self.refresh_overview(); self.refresh_remote_status(); self.refresh_games(); self.refresh_audit()
 
     def heading(self,text):
         l=QLabel("<h1>"+text+"</h1>"); return l
@@ -225,7 +226,7 @@ class Manager(QMainWindow):
             except Exception: pass
             self.password.clear(); self.auth_status.setText("Autenticado: "+(self.user.email or "administrador"))
             self.overview_auth.setText("Administrador: "+(self.user.email or "autenticado"))
-            self.store.log("Login administrativo: "+(self.user.email or "sem e-mail")); self.refresh_audit(); self.refresh_sessions()
+            self.store.log("Login administrativo: "+(self.user.email or "sem e-mail")); self.refresh_audit(); self.refresh_sessions(); self.refresh_remote_status()
             QMessageBox.information(self,"Acesso autorizado","Login administrativo realizado.")
         except Exception as e: QMessageBox.critical(self,"Falha no login",str(e))
     def logout(self):
@@ -243,7 +244,7 @@ class Manager(QMainWindow):
         try:
             r=subprocess.run(["systemctl","--user",action,SERVICE],capture_output=True,text=True,timeout=15,check=False)
             if r.returncode: raise RuntimeError((r.stderr or r.stdout or "Serviço não disponível").strip())
-            self.store.log("systemctl --user "+action+" "+SERVICE); self.refresh_overview(); self.refresh_audit()
+            self.store.log("systemctl --user "+action+" "+SERVICE); self.refresh_overview(); self.refresh_remote_status(); self.refresh_audit()
         except Exception as e: QMessageBox.warning(self,"Falha no serviço",str(e)+"\nConfirme se o daemon foi instalado.")
     def service_active(self):
         try:
@@ -260,6 +261,39 @@ class Manager(QMainWindow):
             cpu=psutil.cpu_percent(interval=None); mem=psutil.virtual_memory(); disk=psutil.disk_usage("/")
             self.metrics.setText(f"CPU: {cpu:.0f}%     RAM: {mem.percent:.0f}% ({mem.used//(1024**3)} / {mem.total//(1024**3)} GB)     Disco /: {disk.percent:.0f}%")
         else: self.metrics.setText("Instale psutil para exibir métricas de CPU, RAM e disco.")
+    def refresh_remote_status(self):
+        if not self.service_active():
+            self.comm_info.setText("Comunicação remota parada. Inicie o serviço para conectar à Vercel.")
+            return
+        config_path=Path.home()/".config"/"skyhub"/"agent.json"
+        try: config=json.loads(config_path.read_text(encoding="utf-8"))
+        except Exception:
+            self.comm_info.setText("Serviço local ativo, mas a configuração de pareamento não foi encontrada.")
+            return
+        host_id=config.get("host_id")
+        if not host_id or not config.get("host_token"):
+            self.comm_info.setText("Serviço local ativo, mas este computador ainda não foi pareado no painel web.")
+            return
+        if not self.client or not self.user:
+            self.comm_info.setText("Agente em execução. Entre como administrador para consultar o último heartbeat remoto.")
+            return
+        try:
+            rows=self.client.table("hosts").select("id,name,status,last_heartbeat_at").eq("id",host_id).limit(1).execute().data or []
+            if not rows:
+                self.comm_info.setText("Credencial local configurada, mas o host não foi localizado no Supabase.")
+                return
+            host=rows[0]; stamp=host.get("last_heartbeat_at")
+            if not stamp:
+                self.comm_info.setText("Host cadastrado: "+host.get("name","")+" • aguardando primeiro heartbeat.")
+                return
+            age=time.time()-datetime.datetime.fromisoformat(stamp.replace("Z","+00:00")).timestamp()
+            if age <= 45:
+                self.comm_info.setText("CONECTADO À VERCEL • "+host.get("name","")+" • estado: "+host.get("status","unknown")+" • heartbeat há "+str(max(0,int(age)))+" s")
+            else:
+                self.comm_info.setText("SEM HEARTBEAT RECENTE • último contato há "+str(int(age))+" s. Verifique rede, token e logs do serviço.")
+        except Exception as e:
+            self.comm_info.setText("Não foi possível consultar o estado remoto: "+str(e))
+
     def refresh_games(self):
         games=self.store.games(); self.game_table.setRowCount(len(games)); root=Path(self.store.get("games_root","/srv/skyhub/games")).resolve()
         for i,g in enumerate(games):
