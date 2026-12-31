@@ -9,7 +9,7 @@ if($cloud -notmatch '^https://[^/]+/?$'){throw "Informe uma URL HTTPS válida, s
 if($hostId -notmatch '^[0-9a-fA-F-]{36}$'){throw "ID de host inválido."}
 if($token.Length -lt 40 -or $token.Length -gt 256){throw "Token inválido."}
 $gamesRoot="C:\SkyHub\Games"
-$registry=Join-Path $root "games.json"
+$registry=Join-Path $env:ProgramData "SkyHub\HostAgent\games.json"
 $config=@{cloud_url=$cloud.TrimEnd('/');host_id=$hostId;host_token=$token;games_root=$gamesRoot;registry=$registry}
 $path=Join-Path $root "stream-agent.json"
 $config|ConvertTo-Json|Set-Content -LiteralPath $path -Encoding UTF8
