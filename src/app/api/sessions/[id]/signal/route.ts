@@ -27,3 +27,15 @@ export async function POST(request:Request,context:{params:Promise<{id:string}>}
  if(error)return NextResponse.json({error:"signal_write_failed"},{status:500});
  return NextResponse.json({ok:true},{headers:{"Cache-Control":"no-store"}});
 }
+
+export async function DELETE(_request:Request,context:{params:Promise<{id:string}>}){
+ const {id}=await context.params;if(!/^[0-9a-f-]{36}$/i.test(id))return NextResponse.json({error:"invalid_session_id"},{status:400});
+ const result=await ownedSession(id);if("error" in result)return result.error;
+ const {data:session}=result;
+ if(!session.host_id)return NextResponse.json({error:"host_not_assigned"},{status:409});
+ const {error:updateError}=await result.db.from("game_sessions").update({status:"stopping"}).eq("id",id).eq("user_id",session.user_id).in("status",["provisioning","active"]);
+ if(updateError)return NextResponse.json({error:"session_stop_failed"},{status:500});
+ const {error:commandError}=await result.db.from("host_agent_commands").insert({host_id:session.host_id,command:"stop_session",payload:{session_id:id,reason:"Encerrada pelo jogador"}});
+ if(commandError)return NextResponse.json({error:"stop_command_failed"},{status:500});
+ return NextResponse.json({ok:true});
+}
