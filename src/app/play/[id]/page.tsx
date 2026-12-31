@@ -46,7 +46,8 @@ export default function PlaySessionPage(){
    const started=Date.now();
    while(alive&&Date.now()-started<180000){
     const response=await fetch("/api/sessions/"+params.id+"/signal",{cache:"no-store"});
-    if(response.ok){const data=await response.json();if(data.answer?.sdp){await pc.setRemoteDescription({type:"answer",sdp:data.answer.sdp});setStatus("Resposta recebida. Estabelecendo mídia...");return;}}
+    if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||"A sessão não está mais disponível.");}
+    const data=await response.json();if(data.answer?.sdp){await pc.setRemoteDescription({type:"answer",sdp:data.answer.sdp});setStatus("Resposta recebida. Estabelecendo mídia...");return;}
     await new Promise(resolve=>window.setTimeout(resolve,1000));
    }
    if(alive)throw new Error("O host não respondeu dentro do tempo esperado.");
