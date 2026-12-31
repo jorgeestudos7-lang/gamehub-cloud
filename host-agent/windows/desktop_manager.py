@@ -139,11 +139,17 @@ class Manager(tk.Tk):
         self.save_config(); messagebox.showinfo(APP,"Conexão do host salva com proteção de permissões do Windows."); self.refresh_status()
     def auth_headers(self):
         return {"apikey":self.config_data.get("supabase_anon_key",""),"Authorization":"Bearer "+self.access_token,"Content-Type":"application/json"}
+    def load_public_auth_config(self):
+        cloud=self.url.get().strip().rstrip("/")
+        data=http(cloud+"/api/host-manager/config")
+        self.config_data["supabase_url"]=data["supabase_url"]
+        self.config_data["supabase_anon_key"]=data["supabase_anon_key"]
     def supabase_base(self): return self.config_data.get("supabase_url","").rstrip("/")
     def send_otp(self):
         email=self.email.get().strip().lower()
         if not email: messagebox.showerror(APP,"Informe seu e-mail."); return
         try:
+            self.load_public_auth_config()
             http(self.supabase_base()+"/auth/v1/otp", "POST", {"email":email,"create_user":False},
                  {"apikey":self.config_data.get("supabase_anon_key",""),"Content-Type":"application/json"})
             self.admin_email=email; messagebox.showinfo(APP,"Se o e-mail estiver cadastrado, o código foi enviado. Confira a caixa de entrada e o spam.")
