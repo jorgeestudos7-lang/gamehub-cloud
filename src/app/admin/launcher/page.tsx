@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 type Player = { id: string; email: string | null; display_name: string | null; wallet_balance_cents: number; is_admin: boolean; created_at: string };
@@ -9,7 +9,7 @@ type Host = { id: string; name: string; status: string; last_heartbeat_at: strin
 const money = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 export default function LauncherAdminPage() {
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const [checking, setChecking] = useState(true);
   const [authorized, setAuthorized] = useState(false);
   const [players, setPlayers] = useState<Player[]>([]);
