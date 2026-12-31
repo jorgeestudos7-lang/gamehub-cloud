@@ -113,7 +113,7 @@ export default function OperaçõesAdminPage() {
       <div><a className="admin-back" href="/admin/catalogo">← Painel administrativo</a><span className="admin-eyebrow">SKY HUB • OPERAÇÕES</span><h1>Central de operações</h1><p>Gerencie jogadores, créditos, sessões, hosts e catálogo em uma interface visual.</p></div>
       <button className="admin-secondary" type="button" disabled={busy} onClick={() => void refresh()}>Atualizar dados</button>
     </header>
-    <nav className="admin-tabs" aria-label="Módulos do painel administrativo"><a href="/admin/catalogo">Painel administrativo</a><a className="active" href="/admin/catalogo">Operações</a></nav>
+    <nav className="admin-tabs" aria-label="Módulos do painel administrativo"><a href="/admin/catalogo">Painel administrativo</a><a className="active" href="/admin/catalogo">Operações</a><a href="/admin/launcher/streaming">Streaming WebRTC</a></nav>
     <nav className="admin-tabs" aria-label="Módulos do Operações">
       <button className={activeModule === "overview" ? "active" : ""} onClick={() => setActiveModule("overview")}>Visão geral</button>
       <button className={activeModule === "players" ? "active" : ""} onClick={() => setActiveModule("players")}>Jogadores</button>
