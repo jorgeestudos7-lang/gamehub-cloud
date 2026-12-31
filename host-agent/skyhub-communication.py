@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib, json, os, ssl, time, urllib.error, urllib.request
 from pathlib import Path
 
-CONFIG=Path(os.environ.get("SKYHUB_AGENT_CONFIG","/etc/skyhub/agent.json"))
+CONFIG=Path(os.environ.get("SKYHUB_AGENT_CONFIG",str(Path.home()/".config"/"skyhub"/"agent.json")))
 def load():
     c=json.loads(CONFIG.read_text())
     for k in ("cloud_url","host_token","host_id"):
