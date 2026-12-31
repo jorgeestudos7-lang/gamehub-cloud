@@ -1,5 +1,5 @@
 $ErrorActionPreference="Stop"
-$root=Join-Path $env:ProgramData "SkyHub\HostAgent"
+$root=Join-Path $env:LOCALAPPDATA "SkyHub\HostAgent"
 New-Item -ItemType Directory -Path $root -Force|Out-Null
 Write-Host "Configuração de conexão do Sky Hub Games Cloud" -ForegroundColor Cyan
 $cloud=Read-Host "URL da plataforma (ex.: https://gamehub-cloud.vercel.app)"
