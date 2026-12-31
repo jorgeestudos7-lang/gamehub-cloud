@@ -155,11 +155,16 @@ async def stream_session(config, session_id, game_id):
         request(config["cloud_url"].rstrip("/")+"/api/host-agent/stream?session_id="+session_id,config["host_token"],"POST",{"type":"answer","sdp":pc.localDescription.sdp})
         print(f"Streaming ativo: sessão {session_id} / jogo {game_id}",flush=True)
         disconnected_at=None
+        connection_deadline=time.monotonic()+45
         while pc.connectionState not in ("failed","closed") and process.poll() is None:
-            if pc.connectionState=="disconnected":
+            if pc.connectionState=="connected":
+                connection_deadline=None
+                disconnected_at=None
+            elif pc.connectionState=="disconnected":
                 disconnected_at=disconnected_at or time.monotonic()
                 if time.monotonic()-disconnected_at>15: raise ConnectionError("Conexão WebRTC perdida.")
-            else: disconnected_at=None
+            elif connection_deadline and time.monotonic()>connection_deadline:
+                raise TimeoutError("A conexão ICE não foi estabelecida em 45 segundos.")
             await asyncio.sleep(1)
         if pc.connectionState=="failed": raise ConnectionError("Conexão WebRTC falhou.")
         completed=True
