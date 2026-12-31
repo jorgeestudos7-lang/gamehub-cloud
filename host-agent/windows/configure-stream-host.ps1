@@ -4,7 +4,8 @@ New-Item -ItemType Directory -Path $root -Force|Out-Null
 Write-Host "Configuração de conexão do Sky Hub Games Cloud" -ForegroundColor Cyan
 $cloud=Read-Host "URL da plataforma (ex.: https://gamehub-cloud.vercel.app)"
 $hostId=Read-Host "ID do host gerado no painel administrativo"
-$token=Read-Host "Token de pareamento (não compartilhe)"
+$secureToken=Read-Host "Token de pareamento (entrada oculta)" -AsSecureString
+$token=[System.Net.NetworkCredential]::new("",$secureToken).Password
 if($cloud -notmatch '^https://[^/]+/?$'){throw "Informe uma URL HTTPS válida, sem caminho adicional."}
 if($hostId -notmatch '^[0-9a-fA-F-]{36}$'){throw "ID de host inválido."}
 if($token.Length -lt 40 -or $token.Length -gt 256){throw "Token inválido."}
