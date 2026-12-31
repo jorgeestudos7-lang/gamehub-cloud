@@ -1,0 +1,22 @@
+$ErrorActionPreference="Stop"
+$root=Join-Path $env:ProgramData "SkyHub\HostAgent"
+New-Item -ItemType Directory -Path $root -Force|Out-Null
+Write-Host "Configuração de conexão do Sky Hub Games Cloud" -ForegroundColor Cyan
+$cloud=Read-Host "URL da plataforma (ex.: https://gamehub-cloud.vercel.app)"
+$hostId=Read-Host "ID do host gerado no painel administrativo"
+$token=Read-Host "Token de pareamento (não compartilhe)"
+if($cloud -notmatch '^https://[^/]+/?$'){throw "Informe uma URL HTTPS válida, sem caminho adicional."}
+if($hostId -notmatch '^[0-9a-fA-F-]{36}$'){throw "ID de host inválido."}
+if($token.Length -lt 40 -or $token.Length -gt 256){throw "Token inválido."}
+$gamesRoot="C:\SkyHub\Games"
+$registry=Join-Path $root "games.json"
+$config=@{cloud_url=$cloud.TrimEnd('/');host_id=$hostId;host_token=$token;games_root=$gamesRoot;registry=$registry}
+$path=Join-Path $root "stream-agent.json"
+$config|ConvertTo-Json|Set-Content -LiteralPath $path -Encoding UTF8
+$acl=Get-Acl $path;$acl.SetAccessRuleProtection($true,$false)
+foreach($entry in @(
+ New-Object Security.AccessControl.FileSystemAccessRule("SYSTEM","FullControl","Allow"),
+ New-Object Security.AccessControl.FileSystemAccessRule("BUILTIN\Administrators","FullControl","Allow")
+)){$acl.SetAccessRule($entry)}
+Set-Acl -LiteralPath $path -AclObject $acl
+Write-Host "Host configurado. Inicie Sky Hub Stream Host pelo atalho da área de trabalho." -ForegroundColor Green
