@@ -144,7 +144,7 @@ export default function LauncherAdminPage() {
     </section>}
     {activeModule === "sessions" && <section className="admin-single-panel">
       <span className="admin-eyebrow">SESSÕES E CONTROLE DO HOST</span><h2>Sessões de jogo</h2>
-      <p>O encerramento de uma sessão ativa envia o estado para <code>stopping</code>. A finalização do processo no CachyOS depende do agente conectado, que ainda será integrado.</p>
+      <p>O encerramento de uma sessão ativa envia o estado para <code>stopping</code>. A finalização do processo no CachyOS depende do agente conectado e de a sessão ter sido iniciada pelo agente com seu identificador registrado.</p>
       {active.length === 0 ? <p className="admin-hint">Nenhuma sessão pendente ou ativa.</p> : <div className="admin-user-list">{active.map(s => <article key={s.id}>
         <div><strong>{s.games?.title || "Jogo"} — {s.profiles?.display_name || s.profiles?.email || "Jogador"}</strong><span>Status: {s.status} • Solicitada: {new Date(s.requested_at).toLocaleString("pt-BR")}</span><small>ID: {s.id}</small>{s.failure_reason && <small>{s.failure_reason}</small>}</div>
         <button className="admin-secondary" type="button" disabled={busy || s.status === "stopping"} onClick={() => void stopSession(s)}>{s.status === "queued" ? "Cancelar fila" : "Bloquear / encerrar sessão"}</button>
