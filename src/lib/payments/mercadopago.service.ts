@@ -2,8 +2,10 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { MercadoPagoConfig, Payment } from "mercadopago";
 
 export function getMercadoPagoPayment() {
-  const accessToken = process.env.MP_ACCESS_TOKEN;
+  const accessToken = (process.env.MP_ACCESS_TOKEN || "").trim();
   if (!accessToken) throw new Error("MP_ACCESS_TOKEN_NOT_CONFIGURED");
+  // Reject malformed secrets before they can be copied into an Authorization header.
+  if (/\\s/.test(accessToken)) throw new Error("MP_ACCESS_TOKEN_INVALID_FORMAT");
   const client = new MercadoPagoConfig({ accessToken, options: { timeout: 15000 } });
   return new Payment(client);
 }
@@ -11,7 +13,7 @@ export function getMercadoPagoPublicKey() { return process.env.MP_PUBLIC_KEY || 
 export function getAppBaseUrl() {
   const value = process.env.APP_BASE_URL || process.env.VERCEL_URL;
   if (!value) throw new Error("APP_BASE_URL_NOT_CONFIGURED");
-  return value.startsWith("http") ? value.replace(/\/$/, "") : `https://${value.replace(/\/$/, "")}`;
+  return value.startsWith("http") ? value.replace(/\\/$/, "") : `https://${value.replace(/\\/$/, "")}`;
 }
 export function getSupabaseServiceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -39,5 +41,5 @@ export async function syncMercadoPagoPayment(payment: {
     p_status: payment.status, p_status_detail: payment.status_detail || "",
     p_payment_method: payment.payment_method_id === "pix" ? "pix" : payment.payment_method_id ? "credit_card" : "",
   });
-  if (error) throw new Error(`MERCADOPAGO_DATABASE_SYNC_FAILED: ${error.message}`);
+  if (error) throw new Error("MERCADOPAGO_DATABASE_SYNC_FAILED");
 }
