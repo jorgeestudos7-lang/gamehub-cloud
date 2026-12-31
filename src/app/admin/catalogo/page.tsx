@@ -12,7 +12,8 @@ type Game = {
 };
 type Draft = Omit<Game, "id">;
 type AdminUser = { id: string; email?: string; app_metadata?: Record<string, unknown> };
-type PlatformSettings = { id: boolean; hourly_rate_cents: number | null; currency: string };
+type PlatformSettings = { id: boolean; hourly_rate_cents: number | null; currency: string; credit_packages: CreditPackage[] };
+type CreditPackage = { amount_cents: number; name: string; detail: string; enabled: boolean; sort_order: number };
 type PlayerProfile = { id: string; email: string | null; display_name: string | null; is_admin: boolean; created_at: string };
 const emptyDraft: Draft = {
   slug: "", title: "", description: "", genre: "", platform: "", image_url: "",
@@ -32,12 +33,13 @@ export default function CatalogAdminPage() {
   const [games, setGames] = useState<Game[]>([]);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"catalogo" | "precos" | "usuarios" | "pagamentos" | "operacoes">("catalogo");
+  const [activeTab, setActiveTab] = useState<"catalogo" | "precos" | "creditos" | "usuarios" | "pagamentos" | "operacoes">("catalogo");
   const [players, setPlayers] = useState<PlayerProfile[]>([]);
   const [catalogSearch, setCatalogSearch] = useState("");
   const [catalogFilter, setCatalogFilter] = useState<"todos" | "publicados" | "rascunhos" | "disponiveis" | "em-breve">("todos");
   const [playerSearch, setPlayerSearch] = useState("");
   const [hourlyPrice, setHourlyPrice] = useState("");
+  const [creditPackages, setCreditPackages] = useState<CreditPackage[]>([]);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -53,9 +55,10 @@ export default function CatalogAdminPage() {
     setPlayers((data ?? []) as PlayerProfile[]);
   }
   async function loadSettings() {
-    const { data, error } = await supabase.from("platform_settings").select("id,hourly_rate_cents,currency").eq("id", true).maybeSingle();
+    const { data, error } = await supabase.from("platform_settings").select("id,hourly_rate_cents,currency,credit_packages").eq("id", true).maybeSingle();
     if (error) { setMessage("Não foi possível carregar os preços: " + error.message); return; }
     setHourlyPrice(data?.hourly_rate_cents == null ? "" : (data.hourly_rate_cents / 100).toFixed(2));
+    setCreditPackages(Array.isArray(data?.credit_packages) ? data.credit_packages as CreditPackage[] : []);
     setSettingsLoaded(true);
   }
   async function checkUser() {
@@ -113,6 +116,30 @@ export default function CatalogAdminPage() {
     if (error) { setMessage("Falha ao salvar o preço: " + error.message); return; }
     setHourlyPrice((cents / 100).toFixed(2));
     setMessage("Preço por hora salvo com sucesso.");
+  }
+  async function saveCreditPackages() {
+    const normalized = creditPackages.map((item, index) => ({
+      amount_cents: Math.round(Number(item.amount_cents)),
+      name: item.name.trim().slice(0, 40),
+      detail: item.detail.trim().slice(0, 100),
+      enabled: Boolean(item.enabled),
+      sort_order: Number.isFinite(item.sort_order) ? item.sort_order : (index + 1) * 10,
+    }));
+    if (!normalized.length) { setMessage("Cadastre pelo menos um pacote de créditos."); return; }
+    if (normalized.some(item => !Number.isInteger(item.amount_cents) || item.amount_cents < 2000 || item.amount_cents > 100000000 || !item.name)) {
+      setMessage("Cada pacote precisa ter nome e valor entre R$ 20,00 e R$ 1.000.000,00."); return;
+    }
+    if (new Set(normalized.map(item => item.amount_cents)).size !== normalized.length) {
+      setMessage("Não pode haver dois pacotes com o mesmo valor."); return;
+    }
+    setBusy(true); setMessage("");
+    const { error } = await supabase.from("platform_settings").update({
+      credit_packages: normalized, updated_at: new Date().toISOString(), updated_by: user?.id,
+    }).eq("id", true);
+    setBusy(false);
+    if (error) { setMessage("Falha ao salvar os pacotes: " + error.message); return; }
+    setCreditPackages(normalized);
+    setMessage("Pacotes de créditos atualizados. Os novos valores já estão disponíveis para os jogadores.");
   }
   function editGame(game: Game) {
     setEditingId(game.id);
@@ -202,6 +229,7 @@ export default function CatalogAdminPage() {
       <nav className="admin-tabs" aria-label="Seções administrativas">\n        <button className={activeTab === "operacoes" ? "active" : ""} onClick={() => { setActiveTab("operacoes"); setMessage(""); }}>Operações e infraestrutura</button>
         <button className={activeTab === "catalogo" ? "active" : ""} onClick={() => { setActiveTab("catalogo"); setMessage(""); }}>Catálogo de games</button>
         <button className={activeTab === "precos" ? "active" : ""} onClick={() => { setActiveTab("precos"); setMessage(""); }}>Valor por hora</button>
+        <button className={activeTab === "creditos" ? "active" : ""} onClick={() => { setActiveTab("creditos"); setMessage(""); }}>Pacotes de créditos</button>
         <button className={activeTab === "usuarios" ? "active" : ""} onClick={() => { setActiveTab("usuarios"); setMessage(""); }}>Jogadores ({players.length})</button>
         <button className={activeTab === "pagamentos" ? "active" : ""} onClick={() => { setActiveTab("pagamentos"); setMessage(""); }}>Pagamentos</button>
       </nav>
@@ -265,6 +293,23 @@ export default function CatalogAdminPage() {
         </section>
       </div>
       </>}
+      {activeTab === "creditos" && <section className="admin-single-panel">
+        <span className="admin-eyebrow">CONFIGURAÇÃO DA CARTEIRA</span><h2>Pacotes de créditos disponíveis</h2>
+        <p>Defina os valores e nomes que aparecerão na área do jogador. O valor mínimo atual é R$ 20,00 por pacote; os pedidos novos só aceitam valores habilitados nesta lista. Pedidos antigos não são alterados.</p>
+        <div className="admin-credit-package-list">
+          {creditPackages.map((item, index) => <article className="admin-credit-package-row" key={index}>
+            <label>Nome do pacote<input value={item.name} maxLength={40} onChange={event => setCreditPackages(current => current.map((entry, i) => i === index ? { ...entry, name: event.target.value } : entry))} /></label>
+            <label>Valor (R$)<input type="number" min="20" max="1000000" step="0.01" value={(item.amount_cents / 100).toFixed(2)} onChange={event => setCreditPackages(current => current.map((entry, i) => i === index ? { ...entry, amount_cents: Math.round(Number(event.target.value) * 100) } : entry))} /></label>
+            <label>Descrição<input value={item.detail} maxLength={100} onChange={event => setCreditPackages(current => current.map((entry, i) => i === index ? { ...entry, detail: event.target.value } : entry))} /></label>
+            <label className="admin-check-label"><input type="checkbox" checked={item.enabled} onChange={event => setCreditPackages(current => current.map((entry, i) => i === index ? { ...entry, enabled: event.target.checked } : entry))} /> Disponível para compra</label>
+            <button type="button" className="admin-delete" aria-label="Remover pacote" onClick={() => setCreditPackages(current => current.filter((_, i) => i !== index))}>×</button>
+          </article>)}
+        </div>
+        <div className="admin-credit-package-actions">
+          <button type="button" className="admin-secondary" onClick={() => setCreditPackages(current => [...current, { amount_cents: 2000, name: "Novo pacote", detail: "", enabled: true, sort_order: (current.length + 1) * 10 }])}>+ Adicionar pacote</button>
+          <button type="button" onClick={() => void saveCreditPackages()} disabled={busy || !settingsLoaded}>{busy ? "Salvando..." : "Salvar pacotes de créditos"}</button>
+        </div>
+      </section>}
       {activeTab === "usuarios" && <section className="admin-single-panel admin-users-panel">
         <span className="admin-eyebrow">GESTÃO DE CONTAS</span><h2>Jogadores e administradores</h2>
         <p>Diretório sincronizado com as contas do Supabase Auth. A função administrativa é somente leitura nesta tela: permissões privilegiadas continuam sendo controladas nos metadados protegidos do Supabase, nunca pelo navegador.</p>
