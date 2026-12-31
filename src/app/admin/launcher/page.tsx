@@ -22,7 +22,7 @@ export default function OperaçõesAdminPage() {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [hostName, setHostName] = useState("skyhub-cachyos-01");
+  const [hostName, setHostName] = useState("skyhub-windows10-01");
   const [pairing, setPairing] = useState<{id:string;name:string;token:string}|null>(null);
   const [pairingBusy, setPairingBusy] = useState(false);
   const [activeModule, setActiveModule] = useState<"overview" | "players" | "wallet" | "sessions" | "hosts">("overview");
@@ -157,17 +157,17 @@ export default function OperaçõesAdminPage() {
     </section>}
     {activeModule === "hosts" && <>
     <section className="admin-single-panel">
-      <span className="admin-eyebrow">PAREAMENTO SEGURO</span><h2>Registrar host CachyOS</h2>
+      <span className="admin-eyebrow">PAREAMENTO SEGURO</span><h2>Registrar host Windows 10 / Linux</h2>
       <p>Gere uma credencial individual para este computador. O token é mostrado uma única vez e deve ser inserido na aba Configurações do Host Manager.</p>
       <form className="admin-form" onSubmit={enrollHost}>
         <label>Nome do host<input required minLength={3} maxLength={80} value={hostName} onChange={e => setHostName(e.target.value)} /></label>
         <button type="submit" disabled={pairingBusy}>{pairingBusy ? "Gerando credencial..." : "Cadastrar e gerar token"}</button>
       </form>
-      {pairing && <div className="admin-message" role="status"><strong>Host: {pairing.name}</strong><p>ID: <code>{pairing.id}</code></p><label>Token de pareamento (copie agora)<input readOnly value={pairing.token} onFocus={e => e.currentTarget.select()} /></label><button type="button" className="admin-secondary" onClick={() => void navigator.clipboard.writeText(pairing.token)}>Copiar token</button><p>Insira o ID e token no Host Manager. Não compartilhe a credencial.</p></div>}
+      {pairing && <div className="admin-message" role="status"><strong>Host: {pairing.name}</strong><p>ID: <code>{pairing.id}</code></p><label>Token de pareamento (copie agora)<input readOnly value={pairing.token} onFocus={e => e.currentTarget.select()} /></label><button type="button" className="admin-secondary" onClick={() => void navigator.clipboard.writeText(pairing.token)}>Copiar token</button><p>Configure o ID e o token no Sky Hub Stream Host do Windows 10 ou no agente Linux. Não compartilhe a credencial.</p></div>}
     </section>
     <section className="admin-single-panel">
-      <span className="admin-eyebrow">INFRAESTRUTURA CACHYOS</span><h2>Hosts registrados</h2>
-      <p>Os hosts cadastrados acima passam a reportar presença quando o agente autenticado é iniciado no CachyOS.</p>
+      <span className="admin-eyebrow">INFRAESTRUTURA WINDOWS / LINUX</span><h2>Hosts registrados</h2>
+      <p>Os hosts cadastrados reportam presença quando o Sky Hub Stream Host no Windows 10 ou o agente Linux está em execução.</p>
       {hosts.length === 0 ? <p className="admin-hint">Nenhum host reportou presença ao Supabase.</p> : <div className="admin-user-list">{hosts.map(h => <article key={h.id}><div><strong>{h.name}</strong><span>Último heartbeat: {h.last_heartbeat_at ? new Date(h.last_heartbeat_at).toLocaleString("pt-BR") : "Nunca"}</span></div><span className="admin-role">{h.status === "maintenance" ? "maintenance" : h.last_heartbeat_at && Date.now() - Date.parse(h.last_heartbeat_at) < 45000 ? h.status : "offline"}</span></article>)}</div>}
     </section>
     </>}
