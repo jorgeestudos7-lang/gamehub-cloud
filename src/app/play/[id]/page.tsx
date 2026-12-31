@@ -16,9 +16,9 @@ export default function PlaySessionPage(){
   setStatus("Sessão encerrada.");setBusy(false);
  },[params.id]);
  useEffect(()=>{
-  const supabase=createClient();let alive=true;let poll:number|undefined;
+  const supabase=createClient();let alive=true;
   void supabase.auth.getUser().then(({data})=>{if(alive){if(!data.user){router.replace("/conta");return;}setUser({id:data.user.id});}});
-  return()=>{alive=false;if(poll)window.clearInterval(poll);pcRef.current?.close();};
+  return()=>{alive=false;pcRef.current?.close();};
  },[router]);
  useEffect(()=>{
   if(!user||pcRef.current)return;
@@ -27,9 +27,11 @@ export default function PlaySessionPage(){
    setStatus("Preparando conexão segura com o computador host...");
    const pc=new RTCPeerConnection({iceServers:[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]}]});
    pcRef.current=pc;
-   pc.ontrack=(event)=>{if(videoRef.current){videoRef.current.srcObject=event.streams[0];void videoRef.current.play().catch(()=>setStatus("Clique no vídeo para iniciar áudio e imagem."));}};
+   const remoteStream=new MediaStream();
+   pc.ontrack=(event)=>{remoteStream.addTrack(event.track);if(videoRef.current){videoRef.current.srcObject=remoteStream;void videoRef.current.play().catch(()=>setStatus("Clique no vídeo para iniciar áudio e imagem."));}};
    pc.onconnectionstatechange=()=>{if(pc.connectionState==="connected")setStatus("Conectado • streaming ao vivo");else if(pc.connectionState==="failed")setStatus("Não foi possível estabelecer conexão direta. Verifique a rede do host e a configuração de TURN.");else if(pc.connectionState==="disconnected")setStatus("Conexão interrompida. Tentando recuperar...");};
    pc.ondatachannel=(event)=>{channelRef.current=event.channel;};
+   pc.addTransceiver("video",{direction:"recvonly"});pc.addTransceiver("audio",{direction:"recvonly"});
    const input=pc.createDataChannel("skyhub-input");
    channelRef.current=input;
    const offer=await pc.createOffer();await pc.setLocalDescription(offer);
