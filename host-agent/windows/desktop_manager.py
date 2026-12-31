@@ -1,7 +1,7 @@
 from __future__ import annotations
-import json, os, subprocess, sys, threading, urllib.request, urllib.error, tkinter as tk
+import json, os, subprocess, sys, urllib.request, tkinter as tk
 from pathlib import Path
-from tkinter import ttk, messagebox, filedialog, simpledialog
+from tkinter import ttk, messagebox, filedialog
 
 APP = "Sky Hub Games Cloud"
 ROOT = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "SkyHub" / "HostAgent"
@@ -9,246 +9,530 @@ CONFIG_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "SkyHub" /
 CONFIG = CONFIG_DIR / "stream-agent.json"
 GAMES = ROOT / "games.json"
 
+BG = "#0b1120"
+SIDEBAR = "#101a2d"
+PANEL = "#152238"
+PANEL_ALT = "#1a2b45"
+TEXT = "#f3f6fc"
+MUTED = "#9aabc4"
+ACCENT = "#5b8cff"
+GREEN = "#35c995"
+RED = "#ff6b78"
+BORDER = "#263a58"
+
 def http(url, method="GET", payload=None, headers=None):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
-    with urllib.request.urlopen(req, timeout=20) as response:
+    with urllib.request.urlopen(req, timeout=25) as response:
         raw = response.read()
         return json.loads(raw) if raw else {}
 
 class Manager(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Sky Hub • Gerenciador Windows")
-        self.geometry("1120x820"); self.minsize(980, 700)
-        self.configure(bg="#101827")
-        self.access_token = ""; self.admin_email = ""; self.games = {}
+        self.title("Sky Hub Games Cloud | Host Manager")
+        self.geometry("1320x880")
+        self.minsize(1120, 740)
+        self.configure(bg=BG)
+        self.access_token = ""
+        self.admin_email = ""
+        self.games = {}
         self.worker = None
+        self.current_page = "dashboard"
         self.config_data = self.read_config()
-        self.style = ttk.Style(self); self.style.theme_use("clam")
-        self.style.configure("TNotebook", background="#101827", borderwidth=0)
-        self.style.configure("TNotebook.Tab", padding=(20, 13), font=("Segoe UI", 10, "bold"))
-        self.style.configure("TButton", padding=(12, 9), font=("Segoe UI", 9, "bold"))
-        self.style.configure("TEntry", padding=7)
-        self.style.configure("TLabel", background="#172235", foreground="#edf2fa", font=("Segoe UI", 10))
-        self.style.configure("TFrame", background="#172235")
-        self.style.configure("TLabel", background="#172235", foreground="#edf2fa", font=("Segoe UI", 10))
-        self.style.configure("Title.TLabel", font=("Segoe UI", 19, "bold"))
-        self.style.configure("TButton", padding=8)
-        self.build()
-        self.refresh_games(); self.refresh_status()
+        self.style = ttk.Style(self)
+        self.style.theme_use("clam")
+        self.style.configure("TFrame", background=PANEL)
+        self.style.configure("TLabel", background=PANEL, foreground=TEXT, font=("Segoe UI", 10))
+        self.style.configure("Muted.TLabel", background=PANEL, foreground=MUTED, font=("Segoe UI", 9))
+        self.style.configure("Heading.TLabel", background=PANEL, foreground=TEXT, font=("Segoe UI", 21, "bold"))
+        self.style.configure("Subheading.TLabel", background=PANEL, foreground=MUTED, font=("Segoe UI", 10))
+        self.style.configure("TButton", font=("Segoe UI", 9, "bold"), padding=(13, 9), background=PANEL_ALT, foreground=TEXT, borderwidth=0)
+        self.style.map("TButton", background=[("active", "#29466e")], foreground=[("active", TEXT)])
+        self.style.configure("Accent.TButton", background=ACCENT, foreground="#ffffff")
+        self.style.map("Accent.TButton", background=[("active", "#4777df")])
+        self.style.configure("Danger.TButton", background="#512735", foreground="#ffdce0")
+        self.style.configure("TEntry", fieldbackground="#0e192b", foreground=TEXT, insertcolor=TEXT, padding=9, bordercolor=BORDER)
+        self.style.configure("Treeview", background="#0e192b", fieldbackground="#0e192b", foreground=TEXT, rowheight=34, borderwidth=0)
+        self.style.configure("Treeview.Heading", background=PANEL_ALT, foreground=TEXT, font=("Segoe UI", 9, "bold"), padding=8)
+        self.style.map("Treeview", background=[("selected", "#294c82")])
+        self.build_shell()
+        self.refresh_games()
+        self.refresh_status()
 
     def read_config(self):
-        try: return json.loads(CONFIG.read_text(encoding="utf-8-sig"))
-        except Exception: return {"cloud_url":"https://gamehub-cloud.vercel.app","games_root":r"C:\SkyHub\Games"}
+        try:
+            return json.loads(CONFIG.read_text(encoding="utf-8-sig"))
+        except Exception:
+            return {"cloud_url": "https://gamehub-cloud.vercel.app", "games_root": r"C:\SkyHub\Games"}
 
     def save_config(self):
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         CONFIG.write_text(json.dumps(self.config_data, indent=2), encoding="utf-8")
         try:
-            import ctypes
             user = os.environ.get("USERNAME", "")
             subprocess.run(["icacls", str(CONFIG), "/inheritance:r", "/grant:r", "SYSTEM:F", "BUILTIN\\Administrators:F", f"{user}:F"], capture_output=True)
-        except Exception: pass
+        except Exception:
+            pass
 
-    def build(self):
-        header=ttk.Frame(self,padding=18); header.pack(fill="x")
-        ttk.Label(header,text="SKY HUB GAMES CLOUD",font=("Segoe UI",9,"bold")).pack(anchor="w")
-        ttk.Label(header,text="Gerenciador do computador host",style="Title.TLabel").pack(anchor="w",pady=(4,0))
-        ttk.Label(header,text="Conecte ao servidor, cadastre jogos e controle a transmissão WebRTC.").pack(anchor="w")
-        self.status=ttk.Label(header,text="● Desconectado"); self.status.pack(anchor="e")
-        self.tabs=ttk.Notebook(self); self.tabs.pack(fill="both",expand=True,padx=16,pady=12)
-        self.home=ttk.Frame(self.tabs,padding=18); self.tabs.add(self.home,text="Visão geral")
-        self.connection=ttk.Frame(self.tabs,padding=18); self.tabs.add(self.connection,text="Servidor e conta")
-        self.catalog=ttk.Frame(self.tabs,padding=18); self.tabs.add(self.catalog,text="Biblioteca de jogos")
-        self.stream=ttk.Frame(self.tabs,padding=18); self.tabs.add(self.stream,text="Streaming")
-        self.build_home(); self.build_connection(); self.build_catalog(); self.build_stream()
+    def panel(self, parent, padding=18):
+        return tk.Frame(parent, bg=PANEL, padx=padding, pady=padding, highlightthickness=1, highlightbackground=BORDER)
 
-    def build_home(self):
-        ttk.Label(self.home,text="Estado do host",style="Title.TLabel").pack(anchor="w")
-        self.home_info=ttk.Label(self.home,text="Configure o servidor e cadastre os jogos para começar.",wraplength=760)
-        self.home_info.pack(anchor="w",pady=14)
-        row=ttk.Frame(self.home); row.pack(fill="x",pady=10)
-        ttk.Button(row,text="Abrir configuração",command=lambda:self.tabs.select(self.connection)).pack(side="left",padx=4)
-        ttk.Button(row,text="Gerenciar jogos",command=lambda:self.tabs.select(self.catalog)).pack(side="left",padx=4)
-        ttk.Button(row,text="Iniciar host",command=self.start_worker).pack(side="left",padx=4)
-        ttk.Button(row,text="Parar host",command=self.stop_worker).pack(side="left",padx=4)
-        ttk.Label(self.home,text="Como funciona: o jogo é iniciado como processo filho no desktop interativo do Windows. O host captura a tela/áudio e transmite ao navegador por WebRTC.",wraplength=780).pack(anchor="w",pady=18)
+    def build_shell(self):
+        self.sidebar = tk.Frame(self, bg=SIDEBAR, width=238)
+        self.sidebar.pack(side="left", fill="y")
+        self.sidebar.pack_propagate(False)
+        brand = tk.Frame(self.sidebar, bg=SIDEBAR, padx=22, pady=24)
+        brand.pack(fill="x")
+        tk.Label(brand, text="◈  SKY HUB", bg=SIDEBAR, fg="#ffffff", font=("Segoe UI", 17, "bold")).pack(anchor="w")
+        tk.Label(brand, text="GAMES CLOUD  /  HOST", bg=SIDEBAR, fg="#7f96b8", font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(5, 0))
+        tk.Frame(self.sidebar, bg=BORDER, height=1).pack(fill="x", padx=18, pady=(2, 16))
+        tk.Label(self.sidebar, text="WORKSPACE", bg=SIDEBAR, fg="#7186a5", font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=22, pady=(0, 8))
+        self.nav_buttons = {}
+        for key, label in [
+            ("dashboard", "▦   Visão geral"),
+            ("connection", "◎   Servidor e conta"),
+            ("catalog", "▤   Biblioteca de jogos"),
+            ("stream", "◉   Streaming"),
+        ]:
+            b = tk.Button(self.sidebar, text=label, anchor="w", relief="flat", bd=0, padx=18, pady=13,
+                          bg=SIDEBAR, fg="#aebdd2", activebackground="#1b3150", activeforeground="#ffffff",
+                          font=("Segoe UI", 10, "bold"), cursor="hand2", command=lambda k=key: self.show_page(k))
+            b.pack(fill="x", padx=10, pady=2)
+            self.nav_buttons[key] = b
+        tk.Frame(self.sidebar, bg=BORDER, height=1).pack(fill="x", padx=18, pady=18)
+        tk.Label(self.sidebar, text="COMPUTADOR HOST", bg=SIDEBAR, fg="#7186a5", font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=22)
+        self.side_status = tk.Label(self.sidebar, text="●  Host parado", bg=SIDEBAR, fg="#f0bd73", font=("Segoe UI", 9, "bold"))
+        self.side_status.pack(anchor="w", padx=22, pady=9)
+        tk.Label(self.sidebar, text="Sky Hub Games Cloud\nGerenciador Windows", bg=SIDEBAR, fg="#7186a5",
+                 font=("Segoe UI", 8), justify="left").pack(side="bottom", anchor="w", padx=22, pady=20)
+
+        self.main = tk.Frame(self, bg=BG)
+        self.main.pack(side="left", fill="both", expand=True)
+        top = tk.Frame(self.main, bg=BG, padx=30, pady=20)
+        top.pack(fill="x")
+        self.page_title = tk.Label(top, text="Visão geral", bg=BG, fg=TEXT, font=("Segoe UI", 19, "bold"))
+        self.page_title.pack(side="left")
+        self.status_badge = tk.Label(top, text="●  HOST OFFLINE", bg="#392b28", fg="#f4bd83",
+                                     padx=13, pady=8, font=("Segoe UI", 8, "bold"))
+        self.status_badge.pack(side="right")
+        tk.Frame(self.main, bg=BORDER, height=1).pack(fill="x", padx=30)
+        self.content = tk.Frame(self.main, bg=BG, padx=30, pady=24)
+        self.content.pack(fill="both", expand=True)
+        self.pages = {}
+        self.build_dashboard()
+        self.build_connection()
+        self.build_catalog()
+        self.build_stream()
+        self.show_page("dashboard")
+
+    def show_page(self, key):
+        self.current_page = key
+        titles = {"dashboard": "Visão geral", "connection": "Servidor e conta", "catalog": "Biblioteca de jogos", "stream": "Streaming"}
+        self.page_title.configure(text=titles[key])
+        for name, frame in self.pages.items():
+            frame.pack_forget()
+            active = name == key
+            self.nav_buttons[name].configure(bg="#203b62" if active else SIDEBAR,
+                                             fg="#ffffff" if active else "#aebdd2")
+        self.pages[key].pack(fill="both", expand=True)
+
+    def page_heading(self, parent, title, subtitle):
+        tk.Label(parent, text=title, bg=BG, fg=TEXT, font=("Segoe UI", 21, "bold")).pack(anchor="w")
+        tk.Label(parent, text=subtitle, bg=BG, fg=MUTED, font=("Segoe UI", 10)).pack(anchor="w", pady=(5, 18))
+
+    def metric_card(self, parent, title, value, note, accent):
+        card = self.panel(parent, 17)
+        tk.Frame(card, bg=accent, width=4).pack(side="left", fill="y", padx=(0, 14))
+        body = tk.Frame(card, bg=PANEL)
+        body.pack(side="left", fill="both", expand=True)
+        tk.Label(body, text=title.upper(), bg=PANEL, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        value_label = tk.Label(body, text=value, bg=PANEL, fg=TEXT, font=("Segoe UI", 21, "bold"))
+        value_label.pack(anchor="w", pady=(6, 2))
+        tk.Label(body, text=note, bg=PANEL, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w")
+        return value_label
+
+    def build_dashboard(self):
+        page = tk.Frame(self.content, bg=BG)
+        self.pages["dashboard"] = page
+        self.page_heading(page, "Bem-vindo ao Sky Hub", "Central de controle do computador que executa e transmite seus jogos.")
+        cards = tk.Frame(page, bg=BG)
+        cards.pack(fill="x")
+        for i in range(3):
+            cards.grid_columnconfigure(i, weight=1, uniform="metrics")
+        self.host_metric = self.metric_card(cards, "Agente de streaming", "Parado", "Estado do processo local", ACCENT)
+        self.games_metric = self.metric_card(cards, "Jogos cadastrados", "0", "Biblioteca deste computador", GREEN)
+        self.auth_metric = self.metric_card(cards, "Conta administrativa", "Desconectada", "Autenticação Supabase", "#b18cff")
+        # metric_card cards are inserted into parent through pack; reposition into a responsive grid
+        for child in list(cards.winfo_children()):
+            child.pack_forget()
+        for i, child in enumerate(list(cards.winfo_children())):
+            child.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 10, 0), pady=0)
+        lower = tk.Frame(page, bg=BG)
+        lower.pack(fill="both", expand=True, pady=(18, 0))
+        left = self.panel(lower, 20)
+        left.pack(side="left", fill="both", expand=True, padx=(0, 9))
+        tk.Label(left, text="Ações rápidas", bg=PANEL, fg=TEXT, font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        tk.Label(left, text="Gerencie a conexão, cadastre títulos e controle o agente.", bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(5, 16))
+        ttk.Button(left, text="Configurar servidor e autenticação", style="Accent.TButton", command=lambda: self.show_page("connection")).pack(anchor="w", pady=5)
+        ttk.Button(left, text="Abrir biblioteca de jogos", command=lambda: self.show_page("catalog")).pack(anchor="w", pady=5)
+        row = tk.Frame(left, bg=PANEL)
+        row.pack(anchor="w", pady=(12, 0))
+        ttk.Button(row, text="Iniciar host", style="Accent.TButton", command=self.start_worker).pack(side="left", padx=(0, 7))
+        ttk.Button(row, text="Parar host", style="Danger.TButton", command=self.stop_worker).pack(side="left")
+        right = self.panel(lower, 20)
+        right.pack(side="left", fill="both", expand=True, padx=(9, 0))
+        tk.Label(right, text="Como funciona", bg=PANEL, fg=TEXT, font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        tk.Label(right, text="1. Configure o endereço e o token do host.\n\n2. Entre com uma conta que tenha função administrativa.\n\n3. Cadastre os jogos e suas capas na biblioteca.\n\n4. Inicie o agente. As sessões são solicitadas pelo painel web e transmitidas ao navegador via WebRTC.",
+                 bg=PANEL, fg=MUTED, font=("Segoe UI", 10), justify="left", wraplength=430).pack(anchor="w", pady=15)
+
+    def field(self, parent, label, variable, show=None, width=None):
+        wrap = tk.Frame(parent, bg=PANEL)
+        wrap.pack(fill="x", pady=(7, 3))
+        tk.Label(wrap, text=label, bg=PANEL, fg="#c5d2e5", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(0, 5))
+        entry = ttk.Entry(wrap, textvariable=variable, show=show or "", width=width)
+        entry.pack(fill="x")
+        return entry
 
     def build_connection(self):
-        ttk.Label(self.connection,text="Conexão com a plataforma",style="Title.TLabel").pack(anchor="w",pady=(0,12))
-        self.url=tk.StringVar(value=self.config_data.get("cloud_url","https://gamehub-cloud.vercel.app"))
-        self.hostid=tk.StringVar(value=self.config_data.get("host_id",""))
-        self.token=tk.StringVar(value=self.config_data.get("host_token",""))
-        self.rootdir=tk.StringVar(value=self.config_data.get("games_root",r"C:\SkyHub\Games"))
-        for label,var,show in [("URL do servidor",self.url,""),("ID do computador host",self.hostid,""),("Token individual do host",self.token,"•"),("Pasta permitida para instalação dos jogos",self.rootdir,"")]:
-            ttk.Label(self.connection,text=label).pack(anchor="w",pady=(8,2))
-            ttk.Entry(self.connection,textvariable=var,show=show,width=90).pack(fill="x")
-        ttk.Button(self.connection,text="Selecionar pasta raiz",command=self.choose_root).pack(anchor="w",pady=6)
-        ttk.Button(self.connection,text="Salvar conexão do host",command=self.save_host).pack(anchor="w",pady=8)
-        ttk.Separator(self.connection).pack(fill="x",pady=14)
-        ttk.Label(self.connection,text="Acesso administrativo — código por e-mail",style="Title.TLabel").pack(anchor="w")
-        ttk.Label(self.connection,text="Use o mesmo e-mail de administrador cadastrado no Sky Hub. O código de uso único será enviado pelo Supabase Auth; não há senha local.").pack(anchor="w",pady=6)
-        self.email=tk.StringVar(); ttk.Label(self.connection,text="E-mail do administrador").pack(anchor="w",pady=(10,2)); ttk.Entry(self.connection,textvariable=self.email,width=55).pack(anchor="w",pady=5)
-        self.otp=tk.StringVar(); ttk.Label(self.connection,text="Código de 6 dígitos recebido").pack(anchor="w",pady=(8,2)); ttk.Entry(self.connection,textvariable=self.otp,width=25).pack(anchor="w",pady=5)
-        row=ttk.Frame(self.connection); row.pack(anchor="w")
-        ttk.Button(row,text="Enviar código",command=self.send_otp).pack(side="left",padx=3)
-        ttk.Button(row,text="Confirmar código",command=self.verify_otp).pack(side="left",padx=3)
-        ttk.Button(row,text="Sair da conta",command=self.logout).pack(side="left",padx=3)
-        self.auth_label=ttk.Label(self.connection,text="Administrador não autenticado"); self.auth_label.pack(anchor="w",pady=8)
+        page = tk.Frame(self.content, bg=BG)
+        self.pages["connection"] = page
+        self.page_heading(page, "Servidor e autenticação", "Conecte este computador à plataforma e valide o acesso administrativo.")
+        columns = tk.Frame(page, bg=BG)
+        columns.pack(fill="both", expand=True)
+        server = self.panel(columns, 20)
+        server.pack(side="left", fill="both", expand=True, padx=(0, 9))
+        tk.Label(server, text="Conexão do computador host", bg=PANEL, fg=TEXT, font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        tk.Label(server, text="Dados usados pelo agente para se comunicar com a plataforma.", bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(5, 12))
+        self.url = tk.StringVar(value=self.config_data.get("cloud_url", "https://gamehub-cloud.vercel.app"))
+        self.hostid = tk.StringVar(value=self.config_data.get("host_id", ""))
+        self.token = tk.StringVar(value=self.config_data.get("host_token", ""))
+        self.rootdir = tk.StringVar(value=self.config_data.get("games_root", r"C:\SkyHub\Games"))
+        self.field(server, "URL da plataforma", self.url)
+        self.field(server, "ID deste computador host", self.hostid)
+        self.field(server, "Token individual do host", self.token, show="•")
+        self.field(server, "Pasta raiz permitida para os jogos", self.rootdir)
+        ttk.Button(server, text="Selecionar pasta raiz", command=self.choose_root).pack(anchor="w", pady=(8, 4))
+        ttk.Button(server, text="Salvar conexão", style="Accent.TButton", command=self.save_host).pack(anchor="w", pady=(8, 0))
+        auth = self.panel(columns, 20)
+        auth.pack(side="left", fill="both", expand=True, padx=(9, 0))
+        tk.Label(auth, text="Acesso administrativo", bg=PANEL, fg=TEXT, font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        tk.Label(auth, text="Autenticação segura por código de uso único enviado por e-mail.", bg=PANEL, fg=MUTED, font=("Segoe UI", 9), wraplength=400).pack(anchor="w", pady=(5, 12))
+        self.email = tk.StringVar()
+        self.otp = tk.StringVar()
+        self.field(auth, "E-mail do administrador", self.email)
+        ttk.Button(auth, text="Enviar código de acesso", style="Accent.TButton", command=self.send_otp).pack(anchor="w", pady=8)
+        tk.Frame(auth, bg=BORDER, height=1).pack(fill="x", pady=14)
+        self.field(auth, "Código de 6 dígitos recebido por e-mail", self.otp)
+        ttk.Button(auth, text="Confirmar e entrar", style="Accent.TButton", command=self.verify_otp).pack(anchor="w", pady=8)
+        ttk.Button(auth, text="Sair da conta", style="Danger.TButton", command=self.logout).pack(anchor="w", pady=3)
+        self.auth_label = tk.Label(auth, text="●  Administrador não autenticado", bg=PANEL, fg="#f0bd73", font=("Segoe UI", 9, "bold"))
+        self.auth_label.pack(anchor="w", pady=(18, 0))
 
     def build_catalog(self):
-        ttk.Label(self.catalog,text="Biblioteca local de jogos",style="Title.TLabel").pack(anchor="w")
-        ttk.Label(self.catalog,text="Cadastre o executável real (.exe), a pasta de trabalho e os argumentos opcionais. O ID deve corresponder ao slug do jogo no catálogo web.").pack(anchor="w",pady=6)
-        self.game_list=tk.Listbox(self.catalog,height=12,background="#0e1725",foreground="#edf2fa",selectbackground="#2456a6",borderwidth=0)
-        self.game_list.pack(fill="both",expand=True,pady=8)
-        form=ttk.Frame(self.catalog); form.pack(fill="x")
-        self.gid=tk.StringVar(); self.gtitle=tk.StringVar(); self.exe=tk.StringVar(); self.workdir=tk.StringVar(); self.args=tk.StringVar(); self.image=tk.StringVar()
-        fields=[("ID / slug do catálogo",self.gid),("Nome para exibição",self.gtitle),("Arquivo de inicialização (.exe ou outro)",self.exe),("Pasta de trabalho do jogo",self.workdir),("Argumentos de inicialização",self.args),("Imagem de capa do jogo",self.image)]
-        for label,var in fields:
-            ttk.Label(form,text=label).pack(anchor="w",pady=(5,1)); ttk.Entry(form,textvariable=var).pack(fill="x")
-        row=ttk.Frame(self.catalog); row.pack(anchor="w",pady=8)
-        ttk.Button(row,text="Selecionar arquivo",command=self.choose_exe).pack(side="left",padx=3)
-        ttk.Button(row,text="Selecionar pasta do jogo",command=self.choose_game_folder).pack(side="left",padx=3)
-        ttk.Button(row,text="Selecionar capa / foto",command=self.choose_image).pack(side="left",padx=3)
-        ttk.Button(row,text="Adicionar / atualizar jogo",command=self.add_game).pack(side="left",padx=3)
-        ttk.Button(row,text="Remover jogo",command=self.remove_game).pack(side="left",padx=3)
-        ttk.Button(row,text="Recarregar",command=self.refresh_games).pack(side="left",padx=3)
-        self.game_list.bind("<<ListboxSelect>>",self.select_game)
+        page = tk.Frame(self.content, bg=BG)
+        self.pages["catalog"] = page
+        self.page_heading(page, "Biblioteca de jogos", "Selecione a pasta, o executável e a arte de capa. Com login administrativo, publique no catálogo web.")
+        body = tk.Frame(page, bg=BG)
+        body.pack(fill="both", expand=True)
+        listing = self.panel(body, 14)
+        listing.pack(side="left", fill="both", expand=True, padx=(0, 10))
+        tk.Label(listing, text="Jogos cadastrados neste host", bg=PANEL, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=4, pady=(0, 10))
+        cols = ("title", "slug", "status")
+        self.game_list = ttk.Treeview(listing, columns=cols, show="headings", selectmode="browse")
+        self.game_list.heading("title", text="JOGO")
+        self.game_list.heading("slug", text="ID / SLUG")
+        self.game_list.heading("status", text="ESTADO")
+        self.game_list.column("title", width=190)
+        self.game_list.column("slug", width=130)
+        self.game_list.column("status", width=90)
+        self.game_list.pack(fill="both", expand=True)
+        self.game_list.bind("<<TreeviewSelect>>", self.select_game)
+        actions = tk.Frame(listing, bg=PANEL)
+        actions.pack(fill="x", pady=(10, 0))
+        ttk.Button(actions, text="Recarregar", command=self.refresh_games).pack(side="left", padx=(0, 6))
+        ttk.Button(actions, text="Remover local", style="Danger.TButton", command=self.remove_game).pack(side="left")
+        form = self.panel(body, 18)
+        form.pack(side="left", fill="y", padx=(10, 0))
+        form.configure(width=420)
+        form.pack_propagate(False)
+        tk.Label(form, text="Adicionar / editar jogo", bg=PANEL, fg=TEXT, font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        tk.Label(form, text="Os caminhos devem permanecer dentro da pasta raiz permitida.", bg=PANEL, fg=MUTED, font=("Segoe UI", 8), wraplength=370).pack(anchor="w", pady=(5, 8))
+        self.gid = tk.StringVar()
+        self.gtitle = tk.StringVar()
+        self.exe = tk.StringVar()
+        self.workdir = tk.StringVar()
+        self.args = tk.StringVar()
+        self.image = tk.StringVar()
+        self.field(form, "ID / slug do catálogo", self.gid)
+        self.field(form, "Nome para exibição", self.gtitle)
+        self.field(form, "Executável do jogo (.exe)", self.exe)
+        ttk.Button(form, text="Procurar executável", command=self.choose_exe).pack(anchor="w", pady=(2, 3))
+        self.field(form, "Pasta de trabalho do jogo", self.workdir)
+        ttk.Button(form, text="Selecionar pasta do jogo", command=self.choose_game_folder).pack(anchor="w", pady=(2, 3))
+        self.field(form, "Argumentos opcionais", self.args)
+        self.field(form, "Imagem de capa (PNG, JPG ou WebP)", self.image)
+        ttk.Button(form, text="Selecionar imagem de capa", command=self.choose_image).pack(anchor="w", pady=(2, 8))
+        ttk.Button(form, text="Salvar jogo e sincronizar catálogo", style="Accent.TButton", command=self.add_game).pack(anchor="w", pady=(8, 0))
 
     def build_stream(self):
-        ttk.Label(self.stream,text="Controle de transmissão",style="Title.TLabel").pack(anchor="w")
-        self.stream_info=ttk.Label(self.stream,text="Host parado",wraplength=780); self.stream_info.pack(anchor="w",pady=12)
-        row=ttk.Frame(self.stream); row.pack(anchor="w",pady=8)
-        ttk.Button(row,text="Iniciar serviço de streaming",command=self.start_worker).pack(side="left",padx=4)
-        ttk.Button(row,text="Encerrar streaming",command=self.stop_worker).pack(side="left",padx=4)
-        ttk.Button(row,text="Verificar estado",command=self.refresh_status).pack(side="left",padx=4)
-        ttk.Label(self.stream,text="As sessões são solicitadas pelo painel web de operações. Quando uma sessão é atribuída, este aplicativo abre o executável configurado, estabelece WebRTC e envia vídeo/áudio ao player do navegador.",wraplength=780).pack(anchor="w",pady=18)
+        page = tk.Frame(self.content, bg=BG)
+        self.pages["stream"] = page
+        self.page_heading(page, "Streaming em tempo real", "Controle o agente WebRTC que transmite a área de trabalho do computador host.")
+        row = tk.Frame(page, bg=BG)
+        row.pack(fill="x")
+        status = self.panel(row, 22)
+        status.pack(fill="x")
+        self.stream_state = tk.Label(status, text="HOST PARADO", bg=PANEL, fg="#f0bd73", font=("Segoe UI", 18, "bold"))
+        self.stream_state.pack(anchor="w")
+        self.stream_info = tk.Label(status, text="O agente ainda não foi iniciado neste computador.", bg=PANEL, fg=MUTED, font=("Segoe UI", 10))
+        self.stream_info.pack(anchor="w", pady=(8, 14))
+        controls = tk.Frame(status, bg=PANEL)
+        controls.pack(anchor="w")
+        ttk.Button(controls, text="Iniciar serviço de streaming", style="Accent.TButton", command=self.start_worker).pack(side="left", padx=(0, 8))
+        ttk.Button(controls, text="Encerrar streaming", style="Danger.TButton", command=self.stop_worker).pack(side="left", padx=8)
+        ttk.Button(controls, text="Atualizar estado", command=self.refresh_status).pack(side="left", padx=8)
+        info = self.panel(page, 20)
+        info.pack(fill="x", pady=(18, 0))
+        tk.Label(info, text="Fluxo de operação", bg=PANEL, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(anchor="w")
+        tk.Label(info, text="O painel web de operações solicita uma sessão. O agente local recebe a solicitação, inicia o executável cadastrado e estabelece a conexão WebRTC com o navegador do jogador. Mantenha o computador ligado, conectado à internet e com o aplicativo aberto.",
+                 bg=PANEL, fg=MUTED, font=("Segoe UI", 10), justify="left", wraplength=850).pack(anchor="w", pady=(8, 0))
 
     def choose_root(self):
-        p=filedialog.askdirectory()
-        if p:self.rootdir.set(p)
-    def choose_exe(self):
-        p=filedialog.askopenfilename(filetypes=[("Arquivos de inicialização","*.exe;*.bat;*.cmd;*.lnk"),("Todos os arquivos","*.*")])
+        p = filedialog.askdirectory()
         if p:
-            self.exe.set(p); self.workdir.set(str(Path(p).parent))
-            if not self.gid.get(): self.gid.set(Path(p).parent.name.lower().replace(" ","-"))
-            if not self.gtitle.get(): self.gtitle.set(Path(p).parent.name)
+            self.rootdir.set(p)
+
+    def choose_exe(self):
+        p = filedialog.askopenfilename(filetypes=[("Executável Windows", "*.exe"), ("Todos os arquivos", "*.*")])
+        if p:
+            self.exe.set(p)
+            self.workdir.set(str(Path(p).parent))
+            if not self.gid.get():
+                self.gid.set(Path(p).parent.name.lower().replace(" ", "-"))
+            if not self.gtitle.get():
+                self.gtitle.set(Path(p).parent.name)
+
     def choose_game_folder(self):
-        p=filedialog.askdirectory(initialdir=self.rootdir.get() or None)
+        p = filedialog.askdirectory(initialdir=self.rootdir.get() or None)
         if p:
             self.workdir.set(p)
-            if not self.gid.get(): self.gid.set(Path(p).name.lower().replace(" ","-"))
-            if not self.gtitle.get(): self.gtitle.set(Path(p).name)
+            if not self.gid.get():
+                self.gid.set(Path(p).name.lower().replace(" ", "-"))
+            if not self.gtitle.get():
+                self.gtitle.set(Path(p).name)
+
     def choose_image(self):
-        p=filedialog.askopenfilename(filetypes=[("Imagens","*.png;*.jpg;*.jpeg;*.webp"),("Todos os arquivos","*.*")])
-        if p:self.image.set(p)
+        p = filedialog.askopenfilename(filetypes=[("Imagens", "*.png;*.jpg;*.jpeg;*.webp"), ("Todos os arquivos", "*.*")])
+        if p:
+            self.image.set(p)
+
     def save_host(self):
-        url=self.url.get().strip().rstrip("/")
-        if not url.startswith("https://") or not self.hostid.get().strip() or len(self.token.get().strip())<40:
-            messagebox.showerror(APP,"Informe URL HTTPS, ID e token válidos."); return
-        root=Path(self.rootdir.get()).resolve()
-        if not root.is_dir(): messagebox.showerror(APP,"A pasta raiz precisa existir."); return
-        self.config_data.update(cloud_url=url,host_id=self.hostid.get().strip(),host_token=self.token.get().strip(),games_root=str(root))
-        self.save_config(); messagebox.showinfo(APP,"Conexão do host salva com proteção de permissões do Windows."); self.refresh_status()
+        url = self.url.get().strip().rstrip("/")
+        if not url.startswith("https://") or not self.hostid.get().strip() or len(self.token.get().strip()) < 40:
+            messagebox.showerror(APP, "Informe URL HTTPS, ID e token válidos.")
+            return
+        try:
+            root = Path(self.rootdir.get()).resolve()
+            if not root.is_dir():
+                raise ValueError("A pasta raiz precisa existir.")
+        except Exception as e:
+            messagebox.showerror(APP, str(e))
+            return
+        self.config_data.update(cloud_url=url, host_id=self.hostid.get().strip(), host_token=self.token.get().strip(), games_root=str(root))
+        self.save_config()
+        messagebox.showinfo(APP, "Conexão do host salva com proteção de permissões do Windows.")
+        self.refresh_status()
+
     def auth_headers(self):
-        return {"apikey":self.config_data.get("supabase_anon_key",""),"Authorization":"Bearer "+self.access_token,"Content-Type":"application/json"}
+        return {"apikey": self.config_data.get("supabase_anon_key", ""), "Authorization": "Bearer " + self.access_token, "Content-Type": "application/json"}
+
     def load_public_auth_config(self):
-        cloud=self.url.get().strip().rstrip("/")
-        data=http(cloud+"/api/host-manager/config")
-        self.config_data["supabase_url"]=data["supabase_url"]
-        self.config_data["supabase_anon_key"]=data["supabase_anon_key"]
-    def supabase_base(self): return self.config_data.get("supabase_url","").rstrip("/")
+        cloud = self.url.get().strip().rstrip("/")
+        data = http(cloud + "/api/host-manager/config")
+        self.config_data["supabase_url"] = data["supabase_url"]
+        self.config_data["supabase_anon_key"] = data["supabase_anon_key"]
+
+    def supabase_base(self):
+        return self.config_data.get("supabase_url", "").rstrip("/")
+
     def send_otp(self):
-        email=self.email.get().strip().lower()
-        if not email: messagebox.showerror(APP,"Informe seu e-mail."); return
+        email = self.email.get().strip().lower()
+        if not email:
+            messagebox.showerror(APP, "Informe seu e-mail.")
+            return
         try:
             self.load_public_auth_config()
-            http(self.supabase_base()+"/auth/v1/otp", "POST", {"email":email,"create_user":False},
-                 {"apikey":self.config_data.get("supabase_anon_key",""),"Content-Type":"application/json"})
-            self.admin_email=email; messagebox.showinfo(APP,"Se o e-mail estiver cadastrado, o código foi enviado. Confira a caixa de entrada e o spam.")
-        except Exception as e: messagebox.showerror(APP,"Não foi possível enviar o código. Verifique URL e chave pública do Supabase.\\n"+str(e))
+            http(self.supabase_base() + "/auth/v1/otp", "POST", {"email": email, "create_user": False},
+                 {"apikey": self.config_data.get("supabase_anon_key", ""), "Content-Type": "application/json"})
+            self.admin_email = email
+            messagebox.showinfo(APP, "Se o e-mail estiver cadastrado, o código foi enviado. Confira a caixa de entrada e o spam.")
+        except Exception as e:
+            messagebox.showerror(APP, "Não foi possível enviar o código. Verifique URL e chave pública do Supabase.\n" + str(e))
+
     def verify_otp(self):
+        if not self.admin_email:
+            messagebox.showerror(APP, "Solicite primeiro um código de acesso.")
+            return
         try:
-            data=http(self.supabase_base()+"/auth/v1/verify", "POST", {"email":self.admin_email,"token":self.otp.get().strip(),"type":"email"},
-                      {"apikey":self.config_data.get("supabase_anon_key",""),"Content-Type":"application/json"})
-            user=data.get("user") or {}
-            if (user.get("app_metadata") or {}).get("role")!="admin":
-                try:http(self.supabase_base()+"/auth/v1/logout","POST",None,{"apikey":self.config_data.get("supabase_anon_key",""),"Authorization":"Bearer "+data.get("access_token","")})
-                except Exception:pass
+            data = http(self.supabase_base() + "/auth/v1/verify", "POST",
+                        {"email": self.admin_email, "token": self.otp.get().strip(), "type": "email"},
+                        {"apikey": self.config_data.get("supabase_anon_key", ""), "Content-Type": "application/json"})
+            user = data.get("user") or {}
+            if (user.get("app_metadata") or {}).get("role") != "admin":
+                try:
+                    http(self.supabase_base() + "/auth/v1/logout", "POST", None,
+                         {"apikey": self.config_data.get("supabase_anon_key", ""), "Authorization": "Bearer " + data.get("access_token", "")})
+                except Exception:
+                    pass
                 raise ValueError("Este e-mail não possui a função de administrador.")
-            self.access_token=data["access_token"]; self.auth_label.configure(text="Administrador autenticado: "+self.admin_email)
-            messagebox.showinfo(APP,"Identidade administrativa confirmada por código de e-mail.")
-        except Exception as e: messagebox.showerror(APP,"Falha na confirmação: "+str(e))
+            self.access_token = data["access_token"]
+            self.auth_label.configure(text="●  Administrador autenticado: " + self.admin_email, fg=GREEN)
+            self.auth_metric.configure(text="Conectada")
+            messagebox.showinfo(APP, "Identidade administrativa confirmada por código de e-mail.")
+        except Exception as e:
+            messagebox.showerror(APP, "Falha na confirmação: " + str(e))
+
     def logout(self):
         if self.access_token:
-            try:http(self.supabase_base()+"/auth/v1/logout","POST",None,{"apikey":self.config_data.get("supabase_anon_key",""),"Authorization":"Bearer "+self.access_token})
-            except Exception:pass
-        self.access_token="";self.admin_email="";self.auth_label.configure(text="Administrador não autenticado")
+            try:
+                http(self.supabase_base() + "/auth/v1/logout", "POST", None,
+                     {"apikey": self.config_data.get("supabase_anon_key", ""), "Authorization": "Bearer " + self.access_token})
+            except Exception:
+                pass
+        self.access_token = ""
+        self.admin_email = ""
+        self.auth_label.configure(text="●  Administrador não autenticado", fg="#f0bd73")
+        self.auth_metric.configure(text="Desconectada")
+
     def refresh_games(self):
         try:
-            data=json.loads(GAMES.read_text(encoding="utf-8-sig")) if GAMES.exists() else {"games":{}}
-            self.games=data.get("games",{})
-        except Exception:self.games={}
-        self.game_list.delete(0,"end")
-        for gid,p in sorted(self.games.items()):self.game_list.insert("end",f"{p.get('title',gid)}  |  {gid}  |  {'ATIVO' if p.get('enabled') else 'DESATIVADO'}")
-    def select_game(self,_event=None):
-        sel=self.game_list.curselection()
-        if not sel:return
-        gid=sorted(self.games)[sel[0]];p=self.games[gid]
-        self.gid.set(gid);self.gtitle.set(p.get("title",gid));self.exe.set(p.get("executable",""));self.workdir.set(p.get("working_directory",""));self.args.set(" ".join(p.get("args",[])));self.image.set(p.get("image_path",""))
-    def upload_cover(self,gid):
-        path=Path(self.image.get().strip()).resolve()
-        if not path.is_file(): raise ValueError("Selecione uma imagem de capa existente.")
-        if path.suffix.lower() not in (".png",".jpg",".jpeg",".webp"): raise ValueError("Formato de imagem não suportado.")
-        mime={".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp"}[path.suffix.lower()]
-        key=f"{gid}/{path.name}"
-        req=urllib.request.Request(self.supabase_base()+"/storage/v1/object/game-covers/"+key,data=path.read_bytes(),method="POST",headers={"apikey":self.config_data.get("supabase_anon_key",""),"Authorization":"Bearer "+self.access_token,"Content-Type":mime,"x-upsert":"true"})
-        with urllib.request.urlopen(req,timeout=60): pass
-        return self.supabase_base()+"/storage/v1/object/public/game-covers/"+key
+            data = json.loads(GAMES.read_text(encoding="utf-8-sig")) if GAMES.exists() else {"games": {}}
+            self.games = data.get("games", {})
+        except Exception:
+            self.games = {}
+        for item in self.game_list.get_children():
+            self.game_list.delete(item)
+        for gid, p in sorted(self.games.items()):
+            self.game_list.insert("", "end", iid=gid, values=(p.get("title", gid), gid, "ATIVO" if p.get("enabled") else "DESATIVADO"))
+        if hasattr(self, "games_metric"):
+            self.games_metric.configure(text=str(len(self.games)))
+
+    def select_game(self, _event=None):
+        sel = self.game_list.selection()
+        if not sel:
+            return
+        gid = sel[0]
+        p = self.games[gid]
+        self.gid.set(gid)
+        self.gtitle.set(p.get("title", gid))
+        self.exe.set(p.get("executable", ""))
+        self.workdir.set(p.get("working_directory", ""))
+        self.args.set(" ".join(p.get("args", [])))
+        self.image.set(p.get("image_path", ""))
+
+    def upload_cover(self, gid):
+        path = Path(self.image.get().strip()).resolve()
+        if not path.is_file():
+            raise ValueError("Selecione uma imagem de capa existente.")
+        if path.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp"):
+            raise ValueError("Formato de imagem não suportado.")
+        mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}[path.suffix.lower()]
+        key = f"{gid}/{path.name}"
+        req = urllib.request.Request(self.supabase_base() + "/storage/v1/object/game-covers/" + key,
+                                     data=path.read_bytes(), method="POST",
+                                     headers={"apikey": self.config_data.get("supabase_anon_key", ""), "Authorization": "Bearer " + self.access_token,
+                                              "Content-Type": mime, "x-upsert": "true"})
+        with urllib.request.urlopen(req, timeout=60):
+            pass
+        return self.supabase_base() + "/storage/v1/object/public/game-covers/" + key
+
     def add_game(self):
-        gid=self.gid.get().strip().lower();exe=Path(self.exe.get().strip());root=Path(self.rootdir.get()).resolve()
-        if not gid or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for c in gid):messagebox.showerror(APP,"ID inválido. Use slug com letras, números e hífen.");return
-        try:exe=exe.resolve();work=Path(self.workdir.get().strip() or exe.parent).resolve()
-        except Exception:messagebox.showerror(APP,"Caminho inválido.");return
-        if not exe.is_file() or exe.suffix.lower() != ".exe" or (root not in exe.parents and exe!=root) or (root not in work.parents and work!=root) or not work.is_dir():
-            messagebox.showerror(APP,"O .exe e a pasta de trabalho precisam existir dentro da pasta raiz permitida.");return
-        title=self.gtitle.get().strip() or gid
+        gid = self.gid.get().strip().lower()
+        if not gid or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for c in gid):
+            messagebox.showerror(APP, "ID inválido. Use slug com letras, números e hífen.")
+            return
+        try:
+            exe = Path(self.exe.get().strip()).resolve()
+            root = Path(self.rootdir.get()).resolve()
+            work = Path(self.workdir.get().strip() or exe.parent).resolve()
+        except Exception:
+            messagebox.showerror(APP, "Caminho inválido.")
+            return
+        if not exe.is_file() or exe.suffix.lower() != ".exe" or (root not in exe.parents and exe != root) or (root not in work.parents and work != root) or not work.is_dir():
+            messagebox.showerror(APP, "O executável .exe e a pasta de trabalho precisam existir dentro da pasta raiz permitida.")
+            return
+        title = self.gtitle.get().strip() or gid
         if self.access_token:
             try:
-                payload={"slug":gid,"title":title,"description":"Jogo cadastrado pelo Gerenciador Windows.","genre":None,"platform":"Windows","image_url":self.upload_cover(gid) if self.image.get().strip() else None,"image_alt":None,"image_source_url":None,"image_credit":None,"enabled":True,"published":True,"sort_order":100}
-                http(self.supabase_base()+"/rest/v1/games?on_conflict=slug","POST",payload,{**self.auth_headers(),"Prefer":"resolution=merge-duplicates,return=representation"})
+                payload = {"slug": gid, "title": title, "description": "Jogo cadastrado pelo Gerenciador Windows.", "genre": None,
+                           "platform": "Windows", "image_url": self.upload_cover(gid) if self.image.get().strip() else None,
+                           "image_alt": None, "image_source_url": None, "image_credit": None, "enabled": True, "published": True, "sort_order": 100}
+                http(self.supabase_base() + "/rest/v1/games?on_conflict=slug", "POST", payload,
+                     {**self.auth_headers(), "Prefer": "resolution=merge-duplicates,return=representation"})
             except Exception as e:
-                messagebox.showerror(APP,"Não foi possível registrar no catálogo web. O perfil local não foi salvo.\\n"+str(e));return
-        self.games[gid]={"title":title,"enabled":True,"executable":str(exe),"args":__import__("shlex").split(self.args.get(),posix=False),"working_directory":str(work),"image_path":self.image.get().strip()}
-        ROOT.mkdir(parents=True,exist_ok=True);GAMES.write_text(json.dumps({"games":self.games},indent=2),encoding="utf-8")
+                messagebox.showerror(APP, "Não foi possível registrar no catálogo web. O perfil local não foi salvo.\n" + str(e))
+                return
+        import shlex
+        self.games[gid] = {"title": title, "enabled": True, "executable": str(exe), "args": shlex.split(self.args.get(), posix=False),
+                           "working_directory": str(work), "image_path": self.image.get().strip()}
+        ROOT.mkdir(parents=True, exist_ok=True)
+        GAMES.write_text(json.dumps({"games": self.games}, indent=2), encoding="utf-8")
         self.refresh_games()
-        messagebox.showinfo(APP,"Jogo sincronizado e publicado no catálogo web; perfil local salvo." if self.access_token else "Perfil local salvo. Entre como administrador para sincronizar e publicar no catálogo web.")
+        messagebox.showinfo(APP, "Jogo sincronizado e publicado no catálogo web; perfil local salvo." if self.access_token else
+                            "Perfil local salvo. Entre como administrador para sincronizar e publicar no catálogo web.")
+
     def remove_game(self):
-        gid=self.gid.get().strip()
-        if gid not in self.games:return
-        if messagebox.askyesno(APP,"Remover o perfil local deste jogo?"):
-            self.games.pop(gid);GAMES.write_text(json.dumps({"games":self.games},indent=2),encoding="utf-8");self.refresh_games()
+        selection = self.game_list.selection()
+        gid = selection[0] if selection else self.gid.get().strip()
+        if gid not in self.games:
+            return
+        if messagebox.askyesno(APP, "Remover o perfil local deste jogo?"):
+            self.games.pop(gid)
+            GAMES.write_text(json.dumps({"games": self.games}, indent=2), encoding="utf-8")
+            self.refresh_games()
+
     def start_worker(self):
-        if self.worker and self.worker.poll() is None:messagebox.showinfo(APP,"Host já está em execução.");return
+        if self.worker and self.worker.poll() is None:
+            messagebox.showinfo(APP, "Host já está em execução.")
+            return
         if not CONFIG.exists():
             self.save_host()
-            if not CONFIG.exists(): return
-        exe=Path(sys.executable)
-        try:self.worker=subprocess.Popen([str(exe),"--worker"],cwd=str(exe.parent),creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
-        except Exception as e:messagebox.showerror(APP,"Não foi possível iniciar o host: "+str(e));return
+            if not CONFIG.exists():
+                return
+        exe = Path(sys.executable)
+        try:
+            self.worker = subprocess.Popen([str(exe), "--worker"], cwd=str(exe.parent),
+                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except Exception as e:
+            messagebox.showerror(APP, "Não foi possível iniciar o host: " + str(e))
+            return
         self.refresh_status()
+
     def stop_worker(self):
         if self.worker and self.worker.poll() is None:
-            self.worker.terminate();self.worker=None
+            self.worker.terminate()
+            self.worker = None
         self.refresh_status()
-    def refresh_status(self):
-        running=bool(self.worker and self.worker.poll() is None)
-        label="● Host em execução" if running else "● Host parado / aguardando início"
-        self.status.configure(text=label);self.stream_info.configure(text=label)
-        self.home_info.configure(text=f"Servidor: {self.config_data.get('cloud_url','não configurado')}\nJogos locais: {len(self.games)}\nAgente de streaming: {'em execução' if running else 'parado'}")
 
-if __name__=="__main__":
+    def refresh_status(self):
+        running = bool(self.worker and self.worker.poll() is None)
+        if running:
+            self.status_badge.configure(text="●  HOST ONLINE", bg="#163d36", fg="#7ce4bc")
+            self.side_status.configure(text="●  Host em execução", fg=GREEN)
+            self.stream_state.configure(text="HOST EM EXECUÇÃO", fg=GREEN)
+            self.stream_info.configure(text="Agente local iniciado. Aguardando solicitações de sessão do painel web.")
+            self.host_metric.configure(text="Em execução")
+        else:
+            self.status_badge.configure(text="●  HOST OFFLINE", bg="#392b28", fg="#f4bd83")
+            self.side_status.configure(text="●  Host parado", fg="#f0bd73")
+            self.stream_state.configure(text="HOST PARADO", fg="#f0bd73")
+            self.stream_info.configure(text="O agente ainda não foi iniciado neste computador.")
+            self.host_metric.configure(text="Parado")
+        self.games_metric.configure(text=str(len(self.games)))
+        self.auth_metric.configure(text="Conectada" if self.access_token else "Desconectada")
+
+if __name__ == "__main__":
     if "--worker" in sys.argv:
         from stream_host import main
         raise SystemExit(main())
