@@ -42,14 +42,22 @@ jobs:
             if (-not (Test-Path $file -PathType Leaf)) { throw "Missing source: $file" }
           }
           python -m py_compile host-agent/windows/stream_host.py
-          $tokens = $null
-          $parseErrors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile(
-            (Resolve-Path "host-agent/windows/skyhub-agent.ps1"),
-            [ref]$tokens,
-            [ref]$parseErrors
-          ) | Out-Null
-          if ($parseErrors.Count -gt 0) { $parseErrors | Format-List | Out-String | Write-Error }
+          $psFiles = @(
+            "host-agent/windows/skyhub-agent.ps1",
+            "host-agent/windows/install-windows.ps1",
+            "host-agent/windows/uninstall-windows.ps1",
+            "host-agent/windows/configure-stream-host.ps1"
+          )
+          foreach ($psFile in $psFiles) {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $psFile),
+              [ref]$tokens,
+              [ref]$parseErrors
+            ) | Out-Null
+            if ($parseErrors.Count -gt 0) { $parseErrors | Format-List | Out-String | Write-Error }
+          }
 
       - name: Install Python streaming runtime
         shell: pwsh
