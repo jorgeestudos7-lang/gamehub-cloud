@@ -68,7 +68,7 @@ export default function PlaySessionPage(){
   <section className="player-content" style={{maxWidth:1400,margin:"0 auto"}}>
    <div className="player-section-heading"><div><span className="admin-eyebrow">SKY HUB • CLOUD PLAY</span><h1>Jogar por streaming</h1><p>{status}</p></div><button type="button" disabled={busy} onClick={()=>void stop()}>{busy?"Encerrando...":"Encerrar sessão"}</button></div>
    <div style={{background:"#05070d",borderRadius:18,overflow:"hidden",aspectRatio:"16/9",display:"grid",placeItems:"center",position:"relative"}}>
-    <video ref={videoRef} autoPlay playsInline muted={muted} onPointerMove={pointer} onPointerDown={click} onContextMenu={e=>e.preventDefault()} style={{width:"100%",height:"100%",objectFit:"contain",touchAction:"none"}}/>
+    <video ref={videoRef} autoPlay playsInline muted={muted} onPointerMove={pointer} onPointerDown={click} onClick={()=>{void videoRef.current?.play().catch(()=>undefined);}} onContextMenu={e=>e.preventDefault()} style={{width:"100%",height:"100%",objectFit:"contain",touchAction:"none"}}/>
     <span style={{position:"absolute",bottom:12,left:14,color:"white",background:"#0009",padding:"6px 10px",borderRadius:8,fontSize:12,pointerEvents:"none"}}>Teclado e mouse • Clique no vídeo para interagir</span>
    </div>
    <div className="player-payment-note"><strong>Conexão WebRTC direta</strong><span>Vídeo e áudio são enviados pelo computador host ao navegador. O computador precisa permanecer ligado, com o Sky Hub Stream Host aberto e o jogo configurado na lista permitida. Esta versão inicial usa STUN; algumas redes podem exigir servidor TURN.</span></div>
