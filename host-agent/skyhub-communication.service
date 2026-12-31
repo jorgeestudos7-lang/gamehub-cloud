@@ -5,15 +5,13 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=skyhub
-Group=skyhub
-ExecStart=/usr/bin/python /opt/skyhub/agent/skyhub-communication.py
+ExecStart=/usr/bin/python3 %h/.local/share/skyhub-manager/agent/skyhub-communication.py
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=true
+ProtectHome=read-only
 ReadOnlyPaths=/etc/skyhub
 ProtectKernelTunables=true
 ProtectKernelModules=true
@@ -24,4 +22,4 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 UMask=0077
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target
