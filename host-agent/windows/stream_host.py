@@ -10,7 +10,7 @@ from PIL import Image
 from aiortc import RTCPeerConnection, RTCSessionDescription, VideoStreamTrack, AudioStreamTrack
 
 ROOT = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "SkyHub" / "HostAgent"
-CONFIG = ROOT / "stream-agent.json"
+CONFIG = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "SkyHub" / "HostAgent" / "stream-agent.json"
 GAMES = ROOT / "games.json"
 VK = {"SPACE":0x20,"ENTER":0x0D,"ESC":0x1B,"TAB":0x09,"SHIFT":0x10,"CTRL":0x11,"ALT":0x12,
       "UP":0x26,"DOWN":0x28,"LEFT":0x25,"RIGHT":0x27,"BACKSPACE":0x08}
