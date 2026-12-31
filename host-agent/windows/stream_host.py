@@ -67,7 +67,6 @@ class DesktopAudioTrack(AudioStreamTrack):
             self.open_error=str(exc)
     async def recv(self):
         pts,time_base=await self.next_timestamp()
-        await asyncio.sleep(0.02)
         if self.recorder:
             try: data=self.recorder.record(numframes=960)
             except Exception: data=np.zeros((960,2),dtype=np.float32)
