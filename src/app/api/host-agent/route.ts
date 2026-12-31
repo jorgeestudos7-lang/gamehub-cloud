@@ -47,15 +47,20 @@ export async function POST(request: Request) {
       .select("id,command,payload").eq("id", id).eq("host_id", auth.hostId).eq("status", "delivered").maybeSingle();
     if (commandReadError || !command) return NextResponse.json({ error: "command_not_found" }, { status: 404 });
     const result = String(body.result || "").slice(0, 500);
-    if (command.command === "stop_session") {
+    if (command.command === "stop_session" || command.command === "start_stream") {
       const sessionId = (command.payload as { session_id?: string })?.session_id;
       if (sessionId) {
         const now = new Date().toISOString();
+        const nextStatus = command.command === "stop_session"
+          ? (body.status === "completed" ? "completed" : "failed")
+          : (body.status === "completed" ? "active" : "failed");
         const { error: sessionError } = await auth.supabase.from("game_sessions").update({
-          status: body.status === "completed" ? "completed" : "failed",
-          ended_at: now,
+          status: nextStatus,
+          started_at: command.command === "start_stream" && body.status === "completed" ? now : undefined,
+          ended_at: nextStatus === "failed" || nextStatus === "completed" ? now : null,
           failure_reason: body.status === "failed" ? ("Falha no agente: " + result).slice(0, 240) : null,
-        }).eq("id", sessionId).eq("host_id", auth.hostId).eq("status", "stopping");
+        }).eq("id", sessionId).eq("host_id", auth.hostId)
+          .in("status", command.command === "stop_session" ? ["stopping"] : ["provisioning"]);
         if (sessionError) return NextResponse.json({ error: "session_ack_failed" }, { status: 500 });
       }
     }
