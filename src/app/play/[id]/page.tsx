@@ -7,7 +7,7 @@ export default function PlaySessionPage(){
  const params=useParams<{id:string}>(),router=useRouter();
  const videoRef=useRef<HTMLVideoElement>(null),pcRef=useRef<RTCPeerConnection|null>(null),channelRef=useRef<RTCDataChannel|null>(null);
  const [user,setUser]=useState<User|null>(null),[status,setStatus]=useState("Verificando acesso..."),[busy,setBusy]=useState(false),[muted,setMuted]=useState(false);
- const send=(payload:Record<string,unknown>)=>{const channel=channelRef.current;if(channel?.readyState==="open")channel.send(JSON.stringify(payload));};
+ const send=useCallback((payload:Record<string,unknown>)=>{const channel=channelRef.current;if(channel?.readyState==="open")channel.send(JSON.stringify(payload));},[]);
  const stop=useCallback(async()=>{
   setBusy(true);
   try{await fetch("/api/sessions/"+params.id+"/signal",{method:"DELETE"});}catch{}
@@ -60,7 +60,7 @@ export default function PlaySessionPage(){
   const up=(e:KeyboardEvent)=>{const key=keyMap(e);if(key){e.preventDefault();send({type:"keyup",key});}};
   window.addEventListener("keydown",down);window.addEventListener("keyup",up);
   return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);};
- },[]);
+ },[send]);
  const pointer=(event:React.PointerEvent<HTMLVideoElement>)=>{const r=event.currentTarget.getBoundingClientRect();send({type:"pointer",x:(event.clientX-r.left)/r.width,y:(event.clientY-r.top)/r.height});};
  const click=(event:React.PointerEvent<HTMLVideoElement>)=>{const button=event.button===2?"right":event.button===1?"middle":"left";send({type:"click",button});};
  return <main className="player-shell">
