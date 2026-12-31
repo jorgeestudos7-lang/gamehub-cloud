@@ -101,7 +101,7 @@ class Manager(QMainWindow):
         p=QWidget(); v=QVBoxLayout(p); v.addWidget(self.heading("Central de Comunicação"))
         self.comm_state=QLabel("Verificando serviço…"); self.comm_state.setStyleSheet("font-size:22px;font-weight:700;padding:16px")
         v.addWidget(self.comm_state)
-        v.addWidget(QLabel("Controle do serviço local systemd. O daemon remoto ainda precisa ser instalado e pareado para conectar à Vercel."))
+        v.addWidget(QLabel("Agente HTTPS de saída para a Vercel. O estado remoto é confirmado pelo heartbeat, não apenas pelo serviço local."))
         row=QHBoxLayout(); self.start_btn=QPushButton("Iniciar comunicação"); self.stop_btn=QPushButton("Encerrar comunicação")
         self.start_btn.clicked.connect(lambda:self.service_action("start")); self.stop_btn.clicked.connect(lambda:self.service_action("stop"))
         row.addWidget(self.start_btn); row.addWidget(self.stop_btn); row.addStretch(); v.addLayout(row)
