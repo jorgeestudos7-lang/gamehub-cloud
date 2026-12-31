@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sky Hub Host Manager: native CachyOS administration desktop."""
 from __future__ import annotations
-import datetime, json, os, shutil, sqlite3, subprocess, sys, time
+import datetime, json, os, shutil, sqlite3, subprocess, sys, time, urllib.request
 from pathlib import Path
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -67,7 +67,7 @@ class GameDialog(QDialog):
 
 class Manager(QMainWindow):
     def __init__(self):
-        super().__init__(); self.store=Store(); self.client=None; self.user=None
+        super().__init__(); self.store=Store(); self.client=None; self.user=None; self.access_token=None
         self.setWindowTitle("Sky Hub Host Manager"); self.resize(1180,780)
         self.setStyleSheet("""
         QMainWindow,QWidget{background:#101722;color:#e8eef7;font-size:13px}
@@ -166,9 +166,14 @@ class Manager(QMainWindow):
         if not ok or len(reason.strip())<3: return
         if QMessageBox.question(self,"Confirmar","Solicitar encerramento desta sessão?")!=QMessageBox.Yes: return
         try:
-            self.client.rpc("admin_stop_game_session",{"p_session_id":session_id,"p_reason":reason.strip()}).execute()
-            self.store.log("Solicitado encerramento de sessão "+str(session_id)); self.refresh_sessions(); self.refresh_audit()
-            QMessageBox.information(self,"Solicitação enviada","O estado da sessão foi atualizado. O agente deverá concluir o encerramento do processo.")
+            session=self.client.auth.get_session()
+            token=getattr(session,"access_token",None) or self.access_token
+            if not token: raise RuntimeError("Sessão administrativa expirada. Entre novamente.")
+            url=self.store.get("cloud_url","https://gamehub-cloud.vercel.app").rstrip("/")+"/api/admin/sessions/"+str(session_id)+"/stop"
+            req=urllib.request.Request(url,data=json.dumps({"reason":reason.strip()}).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"},method="POST")
+            with urllib.request.urlopen(req,timeout=20) as response: result=json.loads(response.read().decode("utf-8"))
+            self.store.log("Solicitado encerramento remoto de sessão "+str(session_id)); self.refresh_sessions(); self.refresh_audit(); self.refresh_remote_status()
+            QMessageBox.information(self,"Solicitação enviada","Pedido enviado à Vercel. Fila do host: "+("comando enfileirado." if result.get("command_queued") else "nenhum host atribuído à sessão."))
         except Exception as e: QMessageBox.critical(self,"Falha ao encerrar",str(e))
     def build_settings(self):
         p=QWidget(); v=QVBoxLayout(p); v.addWidget(self.heading("Configurações e autenticação"))
@@ -220,6 +225,7 @@ class Manager(QMainWindow):
             if (getattr(result.user,"app_metadata",{}) or {}).get("role")!="admin":
                 self.client.auth.sign_out(); self.client=None; raise RuntimeError("A conta não possui permissão administrativa.")
             self.user=result.user
+            self.access_token=result.session.access_token if result.session else None
             self.refresh_users()
             try:
                 if result.session and result.session.refresh_token: keyring.set_password(KEYRING_SERVICE,"refresh_token",result.session.refresh_token)
@@ -235,7 +241,7 @@ class Manager(QMainWindow):
         except Exception: pass
         try: keyring.delete_password(KEYRING_SERVICE,"refresh_token")
         except Exception: pass
-        self.client=None; self.user=None; self.auth_status.setText("Não autenticado"); self.overview_auth.setText("Administrador: não autenticado")
+        self.client=None; self.user=None; self.access_token=None; self.auth_status.setText("Não autenticado"); self.overview_auth.setText("Administrador: não autenticado")
         self.store.log("Logout administrativo"); self.refresh_audit()
     def service_action(self,action):
         if not self.user:
