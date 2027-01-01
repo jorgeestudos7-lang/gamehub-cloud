@@ -8,6 +8,7 @@ import numpy as np
 import soundcard as sc
 from PIL import Image
 from aiortc import RTCPeerConnection, RTCSessionDescription, RTCConfiguration, RTCIceServer, VideoStreamTrack, AudioStreamTrack
+from aiortc.sdp import candidate_from_sdp
 
 ROOT = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "SkyHub" / "HostAgent"
 CONFIG = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "SkyHub" / "HostAgent" / "stream-agent.json"
@@ -110,6 +111,38 @@ async def wait_ice_complete(pc):
         sdp=pc.localDescription.sdp if pc.localDescription else ""
         if "a=candidate:" not in sdp: raise TimeoutError("ICE gathering timed out without usable candidates")
 
+async def receive_trickled_candidates(config, session_id, pc, known_candidates):
+    """Recebe atualizações do SDP do jogador e aplica candidatos ICE incrementais."""
+    base=config["cloud_url"].rstrip("/")+"/api/host-agent/stream?session_id="+session_id
+    while pc.connectionState not in ("connected","failed","closed"):
+        try:
+            result=request(base,config["host_token"])
+            offer=result.get("offer") or {}
+            sdp=offer.get("sdp") if isinstance(offer,dict) else None
+            if isinstance(sdp,str):
+                media_index=-1
+                current_mid=None
+                for line in sdp.splitlines():
+                    if line.startswith("m="):
+                        media_index+=1
+                        current_mid=None
+                    elif line.startswith("a=mid:"):
+                        current_mid=line[6:].strip()
+                    elif line.startswith("a=candidate:") and line not in known_candidates:
+                        candidate=candidate_from_sdp(line[2:])
+                        candidate.sdpMid=current_mid
+                        candidate.sdpMLineIndex=max(media_index,0)
+                        await pc.addIceCandidate(candidate)
+                        known_candidates.add(line)
+                    elif line=="a=end-of-candidates":
+                        # Não encerra a sessão; candidatos podem ter sido publicados em snapshots anteriores.
+                        continue
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            print("Aviso ao receber candidato ICE: "+str(exc)[:180],flush=True)
+        await asyncio.sleep(.5)
+
 async def stream_session(config, session_id, game_id):
     profiles=load_json(GAMES).get("games",{})
     profile=profiles.get(game_id)
@@ -167,6 +200,8 @@ async def stream_session(config, session_id, game_id):
             await asyncio.sleep(1)
         if not offer: raise TimeoutError("O jogador não iniciou o player WebRTC.")
         await pc.setRemoteDescription(RTCSessionDescription(sdp=offer["sdp"],type="offer"))
+        known_candidates={line for line in offer["sdp"].splitlines() if line.startswith("a=candidate:")}
+        candidate_task=asyncio.create_task(receive_trickled_candidates(config,session_id,pc,known_candidates))
         answer=await pc.createAnswer()
         await pc.setLocalDescription(answer)
         await wait_ice_complete(pc)
@@ -187,6 +222,10 @@ async def stream_session(config, session_id, game_id):
         if pc.connectionState=="failed": raise ConnectionError("Conexão WebRTC falhou.")
         completed=True
     finally:
+        if "candidate_task" in locals():
+            candidate_task.cancel()
+            try: await candidate_task
+            except BaseException: pass
         await pc.close()
         screen.stop(); audio.stop()
         if process.poll() is None:
