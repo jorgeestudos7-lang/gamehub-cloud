@@ -38,7 +38,7 @@ def http(url, method="GET", payload=None, headers=None):
 class Manager(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("WINMANAGER v2.4 | Sky Hub Games Cloud")
+        self.title("Sky Hub Games Cloud v" + APP_VERSION)
         self.geometry("1440x940")
         self.minsize(1180, 760)
         self.configure(bg=BG)
