@@ -285,7 +285,7 @@ class Manager(tk.Tk):
         self.field(form, "Nome para exibição", self.gtitle)
         self.field(form, "Executável do jogo (.exe)", self.exe)
         ttk.Button(form, text="Procurar executável (jogo .exe ou Project64.exe)", command=self.choose_exe).pack(anchor="w", pady=(2, 3))
-        self.field(form, "ROM Nintendo 64 (.z64, .n64, .v64) — opcional", self.rom)
+        self.field(form, "ROM Nintendo 64 (.z64, .n64, .v64) — opcional; abre pelo Project64", self.rom)
         ttk.Button(form, text="Selecionar ROM N64", command=self.choose_rom).pack(anchor="w", pady=(2, 3))
         self.field(form, "Pasta de trabalho do jogo", self.workdir)
         ttk.Button(form, text="Selecionar pasta do jogo", command=self.choose_game_folder).pack(anchor="w", pady=(2, 3))
