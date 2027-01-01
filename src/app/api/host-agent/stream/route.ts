@@ -19,7 +19,11 @@ export async function GET(request:Request){
  if(error||!session||!["provisioning","active"].includes(session.status))return NextResponse.json({error:"session_not_available"},{status:404});
  const {data,error:signalError}=await a.supabase.from("game_session_signals").select("signal_type,sdp").eq("session_id",id).eq("sender","player").maybeSingle();
  if(signalError)return NextResponse.json({error:"signal_read_failed"},{status:500});
- return NextResponse.json({offer:data||null},{headers:{"Cache-Control":"no-store"}});
+ const turnUrls=(process.env.SKYHUB_TURN_URLS||"").split(",").map(v=>v.trim()).filter(Boolean);
+ const iceServers=[{urls:["stun:stun.cloudflare.com:3478","stun:stun.l.google.com:19302"]}];
+ if(turnUrls.length&&process.env.SKYHUB_TURN_USERNAME&&process.env.SKYHUB_TURN_CREDENTIAL)
+  iceServers.push({urls:turnUrls,username:process.env.SKYHUB_TURN_USERNAME,credential:process.env.SKYHUB_TURN_CREDENTIAL} as never);
+ return NextResponse.json({offer:data||null,ice_servers:iceServers},{headers:{"Cache-Control":"no-store"}});
 }
 export async function POST(request:Request){
  const a=await auth(request);if(!a)return NextResponse.json({error:"unauthorized"},{status:401});
