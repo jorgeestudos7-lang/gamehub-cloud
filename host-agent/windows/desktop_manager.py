@@ -292,7 +292,7 @@ class Manager(tk.Tk):
         self.field(form, "Argumentos opcionais", self.args)
         self.field(form, "Imagem de capa (PNG, JPG ou WebP)", self.image)
         ttk.Button(form, text="Selecionar imagem de capa", command=self.choose_image).pack(anchor="w", pady=(2, 8))
-        ttk.Button(form, text="Vincular executável ao jogo selecionado", style="Accent.TButton", command=self.link_selected_game).pack(anchor="w", pady=(8, 0))
+        ttk.Button(form, text="SALVAR E PUBLICAR NO SERVIDOR", style="Accent.TButton", command=self.link_selected_game).pack(anchor="w", pady=(8, 0))
         ttk.Button(form, text="Cadastrar novo jogo no catálogo", command=self.add_game).pack(anchor="w", pady=(6, 0))
 
     def build_stream(self):
@@ -600,45 +600,52 @@ class Manager(tk.Tk):
         gid = selection[0] if selection else self.gid.get().strip()
         game = self.catalog_games.get(gid)
         if not game:
-            messagebox.showerror(APP, "Sincronize e selecione um jogo existente no catálogo web.")
+            messagebox.showerror(APP, "Sincronize o catálogo e selecione um jogo publicado antes de salvar.")
             return
         if not self.access_token or not self.config_data.get("host_id"):
             messagebox.showerror(APP, "Configure o ID do host e entre como administrador.")
             return
         if not game.get("published"):
-            messagebox.showwarning(APP, "Este jogo ainda não está publicado no catálogo web. Publique-o no painel administrativo antes de vinculá-lo.")
+            messagebox.showwarning(APP, "Este jogo ainda não está publicado no catálogo web.")
             return
         try:
             exe = Path(self.exe.get().strip()).resolve()
             root = Path(self.rootdir.get()).resolve()
-            work = Path(self.workdir.get().strip() or exe.parent).resolve()
-        except Exception:
-            messagebox.showerror(APP, "Caminho inválido.")
-            return
-        if not exe.is_file() or exe.suffix.lower() != ".exe" or root not in exe.parents or (root not in work.parents and work != root) or not work.is_dir():
-            messagebox.showerror(APP, "O executável (.exe ou Project64.exe) e a pasta de trabalho precisam existir dentro da pasta raiz permitida.")
-            return
-        if rom and (not rom.is_file() or rom.suffix.lower() not in (".z64", ".n64", ".v64") or root not in rom.parents):
-            messagebox.showerror(APP, "A ROM deve existir e estar dentro da pasta raiz permitida. Formatos aceitos: .z64, .n64 ou .v64.")
-            return
-        try:
+            rom_text = self.rom.get().strip()
+            rom = Path(rom_text).resolve() if rom_text else None
+            work = Path(self.workdir.get().strip() or (rom.parent if rom else exe.parent)).resolve()
+            if not root.is_dir():
+                raise ValueError("A pasta raiz permitida não existe.")
+            if not exe.is_file() or exe.suffix.lower() != ".exe" or (root not in exe.parents and exe != root):
+                raise ValueError("Selecione um executável .exe existente dentro da pasta raiz permitida.")
+            if not work.is_dir() or (root not in work.parents and work != root):
+                raise ValueError("A pasta de trabalho precisa existir dentro da pasta raiz permitida.")
+            if rom and (not rom.is_file() or rom.suffix.lower() not in (".z64", ".n64", ".v64") or (root not in rom.parents and rom != root)):
+                raise ValueError("A ROM deve existir dentro da pasta raiz permitida. Formatos aceitos: .z64, .n64 ou .v64.")
             import shlex
             profile = {"title": game.get("title", gid), "enabled": False, "game_id": game["id"],
-                       "executable": str(exe), "args": shlex.split(self.args.get(), posix=False), "rom_path": str(rom) if rom else None,
-                       "working_directory": str(work), "image_path": self.image.get().strip()}
+                       "executable": str(exe), "args": shlex.split(self.args.get(), posix=False),
+                       "rom_path": str(rom) if rom else None, "working_directory": str(work),
+                       "image_path": self.image.get().strip()}
             self.games[gid] = profile
             ROOT.mkdir(parents=True, exist_ok=True)
             tmp = GAMES.with_suffix(".json.tmp")
             tmp.write_text(json.dumps({"games": self.games}, indent=2), encoding="utf-8")
             tmp.replace(GAMES)
-            http(self.config_data["cloud_url"].rstrip("/") + "/api/host-manager/catalog", "POST",
-                 {"host_id": self.config_data["host_id"], "game_id": game["id"],
-                  "enabled": True, "executable_name": exe.name}, self.auth_headers())
+            cloud = self.config_data["cloud_url"].rstrip("/")
+            result = http(cloud + "/api/host-manager/catalog", "POST",
+                          {"host_id": self.config_data["host_id"], "game_id": game["id"],
+                           "enabled": True, "executable_name": exe.name}, self.auth_headers())
+            if not result.get("ok") or not result.get("enabled") or not result.get("game_enabled"):
+                raise RuntimeError("O servidor não confirmou a disponibilidade do jogo.")
             profile["enabled"] = True
             tmp.write_text(json.dumps({"games": self.games}, indent=2), encoding="utf-8")
             tmp.replace(GAMES)
-            self.refresh_games()
-            messagebox.showinfo(APP, f"{game.get('title', gid)} vinculado e liberado para os jogadores.")
+            self.refresh_games(show_errors=True)
+            self.game_list.selection_set(gid)
+            self.game_list.see(gid)
+            self.game_list.set(gid, "status", "LIBERADO")
+            messagebox.showinfo(APP, f"Salvo com sucesso! {game.get('title', gid)} foi vinculado a este host e liberado no catálogo web.")
         except Exception as exc:
             profile = self.games.get(gid)
             if profile:
@@ -646,8 +653,8 @@ class Manager(tk.Tk):
                 tmp = GAMES.with_suffix(".json.tmp")
                 tmp.write_text(json.dumps({"games": self.games}, indent=2), encoding="utf-8")
                 tmp.replace(GAMES)
-            messagebox.showerror(APP, "Não foi possível liberar o jogo. O vínculo local ficou desativado.\n" + str(exc))
             self.refresh_games()
+            messagebox.showerror(APP, "Não foi possível salvar/publicar o jogo. Ele permanece desativado.\n\nDetalhes: " + str(exc))
 
     def remove_game(self):
         selection = self.game_list.selection()
