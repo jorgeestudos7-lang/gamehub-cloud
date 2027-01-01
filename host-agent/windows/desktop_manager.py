@@ -1,5 +1,5 @@
 from __future__ import annotations
-import json, os, subprocess, sys, urllib.request, tkinter as tk, hashlib, tempfile, threading
+import json, os, subprocess, sys, urllib.request, tkinter as tk, hashlib, tempfile, threading, base64, ctypes, ctypes.wintypes
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog
 
@@ -67,6 +67,7 @@ class Manager(tk.Tk):
         self.style.configure("Treeview.Heading", background=PANEL_ALT, foreground=TEXT, font=("Segoe UI", 9, "bold"), padding=8)
         self.style.map("Treeview", background=[("selected", "#294c82")])
         self.build_shell()
+        self.restore_admin_session()
         self.refresh_games()
         self.refresh_status()
         self.after(1800, lambda: self.check_for_updates(show_dialog=False))
@@ -469,6 +470,12 @@ class Manager(tk.Tk):
                     pass
                 raise ValueError("Este e-mail não possui a função de administrador.")
             self.access_token = data["access_token"]
+            self.admin_email = (user.get("email") or self.admin_email).strip().lower()
+            refresh_token = data.get("refresh_token", "")
+            if refresh_token:
+                self.config_data["admin_refresh_token_dpapi"] = self.protect_session_secret(refresh_token)
+                self.config_data["admin_email"] = self.admin_email
+                self.save_config()
             self.auth_label.configure(text="●  Administrador autenticado: " + self.admin_email, fg=GREEN)
             self.auth_metric.configure(text="Conectada")
             self.refresh_games(show_errors=True)
@@ -485,8 +492,83 @@ class Manager(tk.Tk):
                 pass
         self.access_token = ""
         self.admin_email = ""
+        self.config_data.pop("admin_refresh_token_dpapi", None)
+        self.config_data.pop("admin_email", None)
+        self.save_config()
         self.auth_label.configure(text="●  Administrador não autenticado", fg="#f0bd73")
         self.auth_metric.configure(text="Desconectada")
+
+    def protect_session_secret(self, value):
+        """Encrypt refresh token with Windows DPAPI, scoped to this Windows user."""
+        if os.name != "nt":
+            raise RuntimeError("A proteção da sessão exige Windows.")
+        class DATA_BLOB(ctypes.Structure):
+            _fields_ = [("cbData", ctypes.wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
+        raw = value.encode("utf-8")
+        source_buffer = ctypes.create_string_buffer(raw)
+        source = DATA_BLOB(len(raw), ctypes.cast(source_buffer, ctypes.POINTER(ctypes.c_byte)))
+        output = DATA_BLOB()
+        if not ctypes.windll.crypt32.CryptProtectData(ctypes.byref(source), "SkyHub admin session", None, None, None, 0, ctypes.byref(output)):
+            raise ctypes.WinError()
+        try:
+            return base64.b64encode(ctypes.string_at(output.pbData, output.cbData)).decode("ascii")
+        finally:
+            ctypes.windll.kernel32.LocalFree(output.pbData)
+
+    def unprotect_session_secret(self, value):
+        """Decrypt the refresh token for the current Windows user."""
+        if os.name != "nt":
+            raise RuntimeError("A proteção da sessão exige Windows.")
+        class DATA_BLOB(ctypes.Structure):
+            _fields_ = [("cbData", ctypes.wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
+        raw = base64.b64decode(value)
+        source_buffer = ctypes.create_string_buffer(raw)
+        source = DATA_BLOB(len(raw), ctypes.cast(source_buffer, ctypes.POINTER(ctypes.c_byte)))
+        output = DATA_BLOB()
+        description = ctypes.c_wchar_p()
+        if not ctypes.windll.crypt32.CryptUnprotectData(ctypes.byref(source), ctypes.byref(description), None, None, None, 0, ctypes.byref(output)):
+            raise ctypes.WinError()
+        try:
+            return ctypes.string_at(output.pbData, output.cbData).decode("utf-8")
+        finally:
+            ctypes.windll.kernel32.LocalFree(output.pbData)
+            if description:
+                ctypes.windll.kernel32.LocalFree(description)
+
+    def restore_admin_session(self):
+        """Restore saved session silently and persist Supabase refresh-token rotation."""
+        encrypted = self.config_data.get("admin_refresh_token_dpapi", "")
+        if not encrypted:
+            return False
+        try:
+            refresh_token = self.unprotect_session_secret(encrypted)
+            self.load_public_auth_config()
+            data = http(self.supabase_base() + "/auth/v1/token?grant_type=refresh_token", "POST",
+                        {"refresh_token": refresh_token},
+                        {"apikey": self.config_data.get("supabase_anon_key", ""), "Content-Type": "application/json"})
+            user = data.get("user") or {}
+            if (user.get("app_metadata") or {}).get("role") != "admin":
+                raise ValueError("A conta salva não possui mais permissão administrativa.")
+            self.access_token = data["access_token"]
+            self.admin_email = (user.get("email") or self.config_data.get("admin_email", "")).strip().lower()
+            rotated = data.get("refresh_token")
+            if rotated:
+                self.config_data["admin_refresh_token_dpapi"] = self.protect_session_secret(rotated)
+            self.config_data["admin_email"] = self.admin_email
+            self.save_config()
+            self.email.set(self.admin_email)
+            self.auth_label.configure(text="●  Administrador autenticado: " + self.admin_email, fg=GREEN)
+            self.auth_metric.configure(text="Conectada")
+            return True
+        except Exception:
+            self.access_token = ""
+            self.admin_email = ""
+            self.config_data.pop("admin_refresh_token_dpapi", None)
+            self.config_data.pop("admin_email", None)
+            self.save_config()
+            self.auth_label.configure(text="●  Sessão expirada — entre novamente", fg="#f0bd73")
+            self.auth_metric.configure(text="Desconectada")
+            return False
 
     def refresh_games(self, show_errors=False):
         try:
