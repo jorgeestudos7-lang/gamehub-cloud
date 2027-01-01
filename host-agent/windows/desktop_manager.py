@@ -873,26 +873,39 @@ class Manager(tk.Tk):
                     def install_and_restart():
                         progress.stop()
                         progress.configure(mode="determinate", maximum=100, value=100)
-                        status.configure(text="Download validado. Instalando…")
-                        self.destroy()
+                        status.configure(text="Download validado. Preparando instalação com permissões do Windows…")
                         try:
-                            proc = subprocess.Popen([temp_path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"],
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                            code = proc.wait()
-                            if code != 0:
-                                raise RuntimeError("Instalador finalizou com código " + str(code))
-                            install_root = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
-                            installed = install_root / "Sky Hub" / "Host Agent" / "stream-host" / "SkyHub-Stream-Host.exe"
-                            if not installed.is_file():
-                                raise RuntimeError("Executável atualizado não encontrado em " + str(installed))
-                            subprocess.Popen([str(installed)], cwd=str(installed.parent),
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            # A helper process waits for this GUI process to exit before
+                            # launching the elevated Inno Setup installer. This avoids
+                            # replacing files while the packaged EXE is still running.
+                            helper_path = Path(tempfile.gettempdir()) / ("SkyHub-Update-" + str(os.getpid()) + ".ps1")
+                            app_path = Path(sys.executable).resolve()
+                            installer_literal = str(Path(temp_path).resolve()).replace("'", "''")
+                            app_literal = str(app_path).replace("'", "''")
+                            helper = (
+                                "param([int]$ParentPid, [string]$Installer, [string]$AppPath)\n"
+                                "$ErrorActionPreference = 'Stop'\n"
+                                "try {\n"
+                                "  Wait-Process -Id $ParentPid -ErrorAction Stop\n"
+                                "  $p = Start-Process -FilePath $Installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS' -Verb RunAs -Wait -PassThru\n"
+                                "  if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 4) { throw ('Instalador finalizou com código ' + $p.ExitCode) }\n"
+                                "  if (-not (Test-Path -LiteralPath $AppPath -PathType Leaf)) { throw ('Aplicativo atualizado não encontrado: ' + $AppPath) }\n"
+                                "  Start-Process -FilePath $AppPath -WorkingDirectory (Split-Path -Parent $AppPath)\n"
+                                "} catch {\n"
+                                "  Add-Type -AssemblyName PresentationFramework\n"
+                                "  [System.Windows.MessageBox]::Show(('A atualização falhou: ' + $_.Exception.Message), 'Sky Hub Games Cloud', 'OK', 'Error') | Out-Null\n"
+                                "} finally { Remove-Item -LiteralPath $Installer -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue }\n"
+                            )
+                            helper_path.write_text(helper, encoding="utf-8-sig")
+                            subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+                                "-File", str(helper_path), "-ParentPid", str(os.getpid()), "-Installer", str(Path(temp_path).resolve()),
+                                "-AppPath", str(app_path)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            self.destroy()
+                            os._exit(0)
                         except Exception as exc:
-                            try:
-                                import ctypes
-                                ctypes.windll.user32.MessageBoxW(0, "A atualização falhou: " + str(exc), "Sky Hub Games Cloud", 0x10)
-                            except Exception:
-                                pass
+                            self.update_busy = False
+                            status.configure(text="Não foi possível iniciar o instalador: " + str(exc)[:160], fg=RED)
+                            ttk.Button(win, text="Fechar", command=win.destroy).pack(pady=12)
                     self.after(0, install_and_restart)
                 except Exception as exc:
                     def failed(error=str(exc)):
