@@ -4,7 +4,7 @@ import {createClient} from "@supabase/supabase-js";
 export const runtime="nodejs";
 const db=()=>createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.SUPABASE_SERVICE_ROLE_KEY!,{auth:{persistSession:false,autoRefreshToken:false}});
 async function authenticate(request:Request){
- const token=(request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,"");
+ const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
  if(token.length<40||token.length>256)return null;
  const digest=createHash("sha256").update(token).digest("hex"),supabase=db();
  const {data,error}=await supabase.from("host_agent_credentials").select("host_id,token_hash").is("revoked_at",null).eq("token_hash",digest).maybeSingle();
