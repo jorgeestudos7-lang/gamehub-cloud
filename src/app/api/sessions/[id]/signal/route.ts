@@ -12,12 +12,12 @@ function iceServers(){
   servers.push({urls,username:process.env.SKYHUB_TURN_USERNAME,credential:process.env.SKYHUB_TURN_CREDENTIAL});
  return servers;
 }
-async function ownedSession(id:string){
+async function ownedSession(id:string,allowFailed=false){
  const auth=await createClient(); const {data:{user},error}=await auth.auth.getUser();
  if(error||!user)return {error:NextResponse.json({error:"authentication_required"},{status:401})};
  const db=admin(); const {data:session,error:readError}=await db.from("game_sessions").select("id,user_id,host_id,status").eq("id",id).eq("user_id",user.id).maybeSingle();
  if(readError||!session)return {error:NextResponse.json({error:"session_not_found"},{status:404})};
- if(!["provisioning","active"].includes(session.status))return {error:NextResponse.json({error:"session_not_active"},{status:409})};
+ if(!["provisioning","active",...(allowFailed?["failed"]:[])].includes(session.status))return {error:NextResponse.json({error:"session_not_active"},{status:409})};
  return {db,session};
 }
 export async function GET(_request:Request,context:{params:Promise<{id:string}>}){
@@ -39,10 +39,10 @@ export async function POST(request:Request,context:{params:Promise<{id:string}>}
 
 export async function DELETE(_request:Request,context:{params:Promise<{id:string}>}){
  const {id}=await context.params;if(!/^[0-9a-f-]{36}$/i.test(id))return NextResponse.json({error:"invalid_session_id"},{status:400});
- const result=await ownedSession(id);if("error" in result)return result.error;
+ const result=await ownedSession(id,true);if("error" in result)return result.error;
  const session=result.session;
  if(!session.host_id)return NextResponse.json({error:"host_not_assigned"},{status:409});
- const {error:updateError}=await result.db.from("game_sessions").update({status:"stopping"}).eq("id",id).eq("user_id",session.user_id).in("status",["provisioning","active"]);
+ const {error:updateError}=await result.db.from("game_sessions").update({status:"stopping"}).eq("id",id).eq("user_id",session.user_id).in("status",["provisioning","active","failed"]);
  if(updateError)return NextResponse.json({error:"session_stop_failed"},{status:500});
  const {error:commandError}=await result.db.from("host_agent_commands").insert({host_id:session.host_id,command:"stop_session",payload:{session_id:id,reason:"Encerrada pelo jogador"}});
  if(commandError){await result.db.from("game_sessions").update({status:session.status}).eq("id",id).eq("user_id",session.user_id).eq("status","stopping");return NextResponse.json({error:"stop_command_failed"},{status:500});}
