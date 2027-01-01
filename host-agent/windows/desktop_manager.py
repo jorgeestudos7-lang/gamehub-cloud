@@ -3,7 +3,8 @@ import json, os, subprocess, sys, urllib.request, tkinter as tk, hashlib, tempfi
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog
 
-APP = "WINMANAGER — Sky Hub Games Cloud"\ndef get_app_version():
+APP = "WINMANAGER — Sky Hub Games Cloud"
+def get_app_version():
     try:
         version_file = Path(sys.executable).parent / "VERSION.txt"
         if version_file.is_file(): return version_file.read_text(encoding="utf-8").strip()
