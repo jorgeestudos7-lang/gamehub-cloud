@@ -124,7 +124,7 @@ class Manager(tk.Tk):
         self.page_title.pack(side="left")
         self.status_badge = tk.Label(top, text="●  HOST OFFLINE", bg="#392b28", fg="#f4bd83",
                                      padx=13, pady=8, font=("Segoe UI", 8, "bold"))
-        self.status_badge.pack(side="right")\n        ttk.Button(top, text="Atualizações", command=self.check_for_updates).pack(side="right", padx=(0, 10))
+        self.status_badge.pack(side="right")\n        ttk.Button(top, text="Atualizações", command=self.check_for_updates).pack(side="right", padx=(0, 10))\n        ttk.Button(top, text="Atualizações", command=self.check_for_updates).pack(side="right", padx=(0, 10))
         tk.Frame(self.main, bg=BORDER, height=1).pack(fill="x", padx=30)
         self.content = tk.Frame(self.main, bg=BG, padx=30, pady=24)
         self.content.pack(fill="both", expand=True)
