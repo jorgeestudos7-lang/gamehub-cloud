@@ -35,11 +35,6 @@ export async function GET(request:Request,context:{params:Promise<{id:string}>})
   }
   const payload=await response.json() as {iceServers?:unknown;expiresAt?:string};
   if(!Array.isArray(payload.iceServers)||payload.iceServers.length<2)throw new Error("Resposta ICE inválida do Turnix");
-  const serialized=JSON.stringify(payload.iceServers);
-  const {error:writeError}=await db.from("game_session_signals").upsert({
-   session_id:id,sender:"ice",signal_type:"ice",sdp:serialized,created_at:new Date().toISOString()
-  },{onConflict:"session_id,sender"});
-  if(writeError)throw new Error("Não foi possível armazenar configuração ICE da sessão");
   return NextResponse.json({ice_servers:payload.iceServers,turn_available:true,expires_at:payload.expiresAt||null},{headers:{"Cache-Control":"no-store"}});
  } catch(error) {
   console.error("Turnix integration error",error instanceof Error?error.message:"unknown");
