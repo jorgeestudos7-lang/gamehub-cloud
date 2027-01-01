@@ -6,10 +6,29 @@ from tkinter import ttk, messagebox, filedialog
 APP = "WINMANAGER — Sky Hub Games Cloud"
 # Catalog synchronization authenticates with the current administrator Supabase access token.
 def get_app_version():
+    # PyInstaller --onedir places --add-data files under _internal on current
+    # bootloaders. Check both frozen and source layouts before using the fallback.
+    candidates = []
     try:
-        version_file = Path(sys.executable).parent / "VERSION.txt"
-        if version_file.is_file(): return version_file.read_text(encoding="utf-8").strip()
-    except Exception: pass
+        if getattr(sys, "frozen", False):
+            candidates.append(Path(sys.executable).parent / "_internal" / "VERSION.txt")
+            candidates.append(Path(sys.executable).parent / "VERSION.txt")
+            bundle_dir = getattr(sys, "_MEIPASS", None)
+            if bundle_dir:
+                candidates.append(Path(bundle_dir) / "VERSION.txt")
+        else:
+            candidates.append(Path(__file__).resolve().parent / "VERSION.txt")
+    except Exception:
+        pass
+    for version_file in candidates:
+        try:
+            if version_file.is_file():
+                value = version_file.read_text(encoding="utf-8-sig").strip()
+                parts = value.split(".")
+                if len(parts) == 3 and all(part.isdigit() for part in parts):
+                    return value
+        except Exception:
+            continue
     return "0.3.1"
 
 APP_VERSION = get_app_version()
