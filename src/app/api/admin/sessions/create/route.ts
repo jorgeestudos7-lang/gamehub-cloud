@@ -20,6 +20,9 @@ export async function POST(request:Request){
  if(!player||player.is_admin)return NextResponse.json({error:"player_not_found"},{status:404});
  if(!game||!game.enabled||!game.published)return NextResponse.json({error:"game_not_enabled"},{status:409});
  if(!host||host.status!=="ready"||!host.last_heartbeat_at||Date.now()-Date.parse(host.last_heartbeat_at)>45000)return NextResponse.json({error:"host_not_ready"},{status:409});
+ const {data:hostGame,error:hostGameError}=await db.from("host_games").select("id").eq("host_id",hostId).eq("game_id",gameId).eq("enabled",true).maybeSingle();
+ if(hostGameError)return NextResponse.json({error:"host_game_lookup_failed"},{status:500});
+ if(!hostGame)return NextResponse.json({error:"game_not_configured_on_host"},{status:409});
  const {data:session,error:createError}=await db.from("game_sessions").insert({user_id:userId,game_id:gameId,host_id:hostId,status:"provisioning"}).select("id,user_id,game_id,host_id,status").single();
  if(createError||!session)return NextResponse.json({error:"session_create_failed",detail:createError?.code==="23505"?"host_already_in_use":undefined},{status:409});
  const {error:queueError}=await db.from("host_agent_commands").insert({host_id:hostId,command:"start_stream",payload:{session_id:session.id,game_id:game.slug}});

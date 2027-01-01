@@ -37,6 +37,7 @@ class Manager(tk.Tk):
         self.access_token = ""
         self.admin_email = ""
         self.games = {}
+        self.catalog_games = {}
         self.worker = None
         self.current_page = "dashboard"
         self.config_data = self.read_config()
@@ -255,7 +256,8 @@ class Manager(tk.Tk):
         actions = tk.Frame(listing, bg=PANEL)
         actions.pack(fill="x", pady=(10, 0))
         ttk.Button(actions, text="Recarregar", command=self.refresh_games).pack(side="left", padx=(0, 6))
-        ttk.Button(actions, text="Remover local", style="Danger.TButton", command=self.remove_game).pack(side="left")
+        ttk.Button(actions, text="Sincronizar catálogo web", style="Accent.TButton", command=lambda: self.refresh_games(show_errors=True)).pack(side="left", padx=(0, 6))
+        ttk.Button(actions, text="Remover vínculo", style="Danger.TButton", command=self.remove_game).pack(side="left")
         form = self.panel(body, 18)
         form.pack(side="left", fill="y", padx=(10, 0))
         form.configure(width=420)
@@ -277,7 +279,8 @@ class Manager(tk.Tk):
         self.field(form, "Argumentos opcionais", self.args)
         self.field(form, "Imagem de capa (PNG, JPG ou WebP)", self.image)
         ttk.Button(form, text="Selecionar imagem de capa", command=self.choose_image).pack(anchor="w", pady=(2, 8))
-        ttk.Button(form, text="Salvar jogo e sincronizar catálogo", style="Accent.TButton", command=self.add_game).pack(anchor="w", pady=(8, 0))
+        ttk.Button(form, text="Vincular executável ao jogo selecionado", style="Accent.TButton", command=self.link_selected_game).pack(anchor="w", pady=(8, 0))
+        ttk.Button(form, text="Cadastrar novo jogo no catálogo", command=self.add_game).pack(anchor="w", pady=(6, 0))
 
     def build_stream(self):
         page = tk.Frame(self.content, bg=BG)
@@ -421,6 +424,7 @@ class Manager(tk.Tk):
             self.access_token = data["access_token"]
             self.auth_label.configure(text="●  Administrador autenticado: " + self.admin_email, fg=GREEN)
             self.auth_metric.configure(text="Conectada")
+            self.refresh_games(show_errors=True)
             messagebox.showinfo(APP, "Identidade administrativa confirmada por código de e-mail.")
         except Exception as e:
             messagebox.showerror(APP, "Falha na confirmação: " + str(e))
@@ -437,16 +441,46 @@ class Manager(tk.Tk):
         self.auth_label.configure(text="●  Administrador não autenticado", fg="#f0bd73")
         self.auth_metric.configure(text="Desconectada")
 
-    def refresh_games(self):
+    def refresh_games(self, show_errors=False):
         try:
             data = json.loads(GAMES.read_text(encoding="utf-8-sig")) if GAMES.exists() else {"games": {}}
             self.games = data.get("games", {})
+            if not isinstance(self.games, dict):
+                self.games = {}
         except Exception:
             self.games = {}
+
+        self.catalog_games = {}
+        if self.access_token and self.config_data.get("host_id"):
+            try:
+                cloud = self.config_data.get("cloud_url", "").rstrip("/")
+                host_id = self.config_data["host_id"]
+                result = http(cloud + "/api/host-manager/catalog?host_id=" + host_id, headers=self.auth_headers())
+                self.catalog_games = {g["slug"]: g for g in result.get("games", []) if g.get("slug")}
+            except Exception as exc:
+                if show_errors:
+                    messagebox.showerror(APP, "Não foi possível sincronizar o catálogo web.\n" + str(exc))
+        elif show_errors:
+            messagebox.showwarning(APP, "Entre como administrador e configure o ID do host para sincronizar o catálogo.")
+
         for item in self.game_list.get_children():
             self.game_list.delete(item)
-        for gid, p in sorted(self.games.items()):
-            self.game_list.insert("", "end", iid=gid, values=(p.get("title", gid), gid, "ATIVO" if p.get("enabled") else "DESATIVADO"))
+        if self.catalog_games:
+            for gid, game in sorted(self.catalog_games.items(), key=lambda item: (item[1].get("sort_order", 100), item[1].get("title", ""))):
+                profile = self.games.get(gid)
+                linked = bool(profile and profile.get("executable") and Path(profile["executable"]).is_file())
+                if game.get("host_enabled") and linked and profile.get("enabled"):
+                    status = "LIBERADO"
+                elif linked:
+                    status = "VINCULADO"
+                elif not game.get("published"):
+                    status = "RASCUNHO"
+                else:
+                    status = "SEM EXECUTÁVEL"
+                self.game_list.insert("", "end", iid=gid, values=(game.get("title", gid), gid, status))
+        else:
+            for gid, profile in sorted(self.games.items()):
+                self.game_list.insert("", "end", iid=gid, values=(profile.get("title", gid), gid, "LOCAL" if profile.get("enabled") else "DESATIVADO"))
         if hasattr(self, "games_metric"):
             self.games_metric.configure(text=str(len(self.games)))
 
@@ -455,13 +489,14 @@ class Manager(tk.Tk):
         if not sel:
             return
         gid = sel[0]
-        p = self.games[gid]
+        game = self.catalog_games.get(gid, {})
+        profile = self.games.get(gid, {})
         self.gid.set(gid)
-        self.gtitle.set(p.get("title", gid))
-        self.exe.set(p.get("executable", ""))
-        self.workdir.set(p.get("working_directory", ""))
-        self.args.set(" ".join(p.get("args", [])))
-        self.image.set(p.get("image_path", ""))
+        self.gtitle.set(game.get("title") or profile.get("title", gid))
+        self.exe.set(profile.get("executable", ""))
+        self.workdir.set(profile.get("working_directory", ""))
+        self.args.set(" ".join(profile.get("args", [])))
+        self.image.set(profile.get("image_path", ""))
 
     def upload_cover(self, gid):
         path = Path(self.image.get().strip()).resolve()
@@ -480,9 +515,12 @@ class Manager(tk.Tk):
         return self.supabase_base() + "/storage/v1/object/public/game-covers/" + key
 
     def add_game(self):
+        if not self.access_token or not self.config_data.get("host_id"):
+            messagebox.showerror(APP, "Configure o host e entre como administrador antes de cadastrar e liberar um novo jogo.")
+            return
         gid = self.gid.get().strip().lower()
         if not gid or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for c in gid):
-            messagebox.showerror(APP, "ID inválido. Use slug com letras, números e hífen.")
+            messagebox.showerror(APP, "ID inválido. Use slug com letras, números, hífen ou sublinhado.")
             return
         try:
             exe = Path(self.exe.get().strip()).resolve()
@@ -491,37 +529,95 @@ class Manager(tk.Tk):
         except Exception:
             messagebox.showerror(APP, "Caminho inválido.")
             return
-        if not exe.is_file() or exe.suffix.lower() != ".exe" or (root not in exe.parents and exe != root) or (root not in work.parents and work != root) or not work.is_dir():
+        if not exe.is_file() or exe.suffix.lower() != ".exe" or root not in exe.parents or (root not in work.parents and work != root) or not work.is_dir():
             messagebox.showerror(APP, "O executável .exe e a pasta de trabalho precisam existir dentro da pasta raiz permitida.")
             return
-        title = self.gtitle.get().strip() or gid
-        if self.access_token:
-            try:
-                payload = {"slug": gid, "title": title, "description": "Jogo cadastrado pelo Gerenciador Windows.", "genre": None,
-                           "platform": "Windows", "image_url": self.upload_cover(gid) if self.image.get().strip() else None,
-                           "image_alt": None, "image_source_url": None, "image_credit": None, "enabled": True, "published": True, "sort_order": 100}
-                http(self.supabase_base() + "/rest/v1/games?on_conflict=slug", "POST", payload,
-                     {**self.auth_headers(), "Prefer": "resolution=merge-duplicates,return=representation"})
-            except Exception as e:
-                messagebox.showerror(APP, "Não foi possível registrar no catálogo web. O perfil local não foi salvo.\n" + str(e))
+        try:
+            from urllib.parse import quote
+            existing = http(self.supabase_base() + "/rest/v1/games?slug=eq." + quote(gid) + "&select=id", headers=self.auth_headers())
+            if existing:
+                messagebox.showwarning(APP, "Este jogo já existe no catálogo. Selecione-o na lista e use 'Vincular executável'.")
+                self.refresh_games()
                 return
-        import shlex
-        self.games[gid] = {"title": title, "enabled": True, "executable": str(exe), "args": shlex.split(self.args.get(), posix=False),
-                           "working_directory": str(work), "image_path": self.image.get().strip()}
-        ROOT.mkdir(parents=True, exist_ok=True)
-        GAMES.write_text(json.dumps({"games": self.games}, indent=2), encoding="utf-8")
-        self.refresh_games()
-        messagebox.showinfo(APP, "Jogo sincronizado e publicado no catálogo web; perfil local salvo." if self.access_token else
-                            "Perfil local salvo. Entre como administrador para sincronizar e publicar no catálogo web.")
+            import shlex
+            payload = {"slug": gid, "title": self.gtitle.get().strip() or gid,
+                       "description": "Jogo cadastrado pelo WinManager.", "genre": None, "platform": "Windows",
+                       "image_url": self.upload_cover(gid) if self.image.get().strip() else None,
+                       "image_alt": None, "image_source_url": None, "image_credit": None,
+                       "enabled": False, "published": True, "sort_order": 100}
+            created = http(self.supabase_base() + "/rest/v1/games", "POST", payload,
+                           {**self.auth_headers(), "Prefer": "return=representation"})
+            if not created or not created[0].get("id"):
+                raise ValueError("O catálogo não retornou o identificador do novo jogo.")
+            profile = {"title": payload["title"], "enabled": False, "game_id": created[0]["id"],
+                       "executable": str(exe), "args": shlex.split(self.args.get(), posix=False),
+                       "working_directory": str(work), "image_path": self.image.get().strip()}
+            self.games[gid] = profile
+            ROOT.mkdir(parents=True, exist_ok=True)
+            tmp = GAMES.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps({"games": self.games}, indent=2), encoding="utf-8")
+            tmp.replace(GAMES)
+            http(self.config_data["cloud_url"].rstrip("/") + "/api/host-manager/catalog", "POST",
+                 {"host_id": self.config_data["host_id"], "game_id": created[0]["id"],
+                  "enabled": True, "executable_name": exe.name}, self.auth_headers())
+            profile["enabled"] = True
+            tmp.write_text(json.dumps({"games": self.games}, indent=2), encoding="utf-8")
+            tmp.replace(GAMES)
+            self.refresh_games()
+            messagebox.showinfo(APP, "Novo jogo cadastrado, executável validado e disponibilidade liberada no catálogo web.")
+        except Exception as exc:
+            messagebox.showerror(APP, "O jogo não foi liberado. O perfil local permanece desativado até concluir a sincronização.\n" + str(exc))
+            self.refresh_games()
 
-    def remove_game(self):
+    def link_selected_game(self):
         selection = self.game_list.selection()
         gid = selection[0] if selection else self.gid.get().strip()
-        if gid not in self.games:
+        game = self.catalog_games.get(gid)
+        if not game:
+            messagebox.showerror(APP, "Sincronize e selecione um jogo existente no catálogo web.")
             return
-        if messagebox.askyesno(APP, "Remover o perfil local deste jogo?"):
-            self.games.pop(gid)
-            GAMES.write_text(json.dumps({"games": self.games}, indent=2), encoding="utf-8")
+        if not self.access_token or not self.config_data.get("host_id"):
+            messagebox.showerror(APP, "Configure o ID do host e entre como administrador.")
+            return
+        if not game.get("published"):
+            messagebox.showwarning(APP, "Este jogo ainda não está publicado no catálogo web. Publique-o no painel administrativo antes de vinculá-lo.")
+            return
+        try:
+            exe = Path(self.exe.get().strip()).resolve()
+            root = Path(self.rootdir.get()).resolve()
+            work = Path(self.workdir.get().strip() or exe.parent).resolve()
+        except Exception:
+            messagebox.showerror(APP, "Caminho inválido.")
+            return
+        if not exe.is_file() or exe.suffix.lower() != ".exe" or root not in exe.parents or (root not in work.parents and work != root) or not work.is_dir():
+            messagebox.showerror(APP, "Selecione um .exe existente e uma pasta de trabalho dentro da pasta raiz permitida.")
+            return
+        try:
+            import shlex
+            profile = {"title": game.get("title", gid), "enabled": False, "game_id": game["id"],
+                       "executable": str(exe), "args": shlex.split(self.args.get(), posix=False),
+                       "working_directory": str(work), "image_path": self.image.get().strip()}
+            self.games[gid] = profile
+            ROOT.mkdir(parents=True, exist_ok=True)
+            tmp = GAMES.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps({"games": self.games}, indent=2), encoding="utf-8")
+            tmp.replace(GAMES)
+            http(self.config_data["cloud_url"].rstrip("/") + "/api/host-manager/catalog", "POST",
+                 {"host_id": self.config_data["host_id"], "game_id": game["id"],
+                  "enabled": True, "executable_name": exe.name}, self.auth_headers())
+            profile["enabled"] = True
+            tmp.write_text(json.dumps({"games": self.games}, indent=2), encoding="utf-8")
+            tmp.replace(GAMES)
+            self.refresh_games()
+            messagebox.showinfo(APP, f"{game.get('title', gid)} vinculado e liberado para os jogadores.")
+        except Exception as exc:
+            profile = self.games.get(gid)
+            if profile:
+                profile["enabled"] = False
+                tmp = GAMES.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps({"games": self.games}, indent=2), encoding="utf-8")
+                tmp.replace(GAMES)
+            messagebox.showerror(APP, "Não foi possível liberar o jogo. O vínculo local ficou desativado.\n" + str(exc))
             self.refresh_games()
 
     def start_worker(self):
