@@ -200,7 +200,7 @@ async def stream_session(config, session_id, game_id, processes):
             urls=server.get("urls",[])
             if isinstance(urls,str): urls=[urls]
             if not isinstance(urls,list): continue
-            valid=[u for u in urls if isinstance(u,str) and (u.startswith("stun:") or (u.startswith("turn:") and "transport=udp" in u))]
+            valid=[u for u in urls if isinstance(u,str) and (u.startswith("stun:") or (u.startswith("turns:") and "transport=tcp" in u))]
             if not valid: continue
             if any(u.startswith("turn:") for u in valid):
                 if not server.get("username") or not server.get("credential"): continue
@@ -211,7 +211,7 @@ async def stream_session(config, session_id, game_id, processes):
             raise RuntimeError("Nenhum servidor TURN/UDP utilizável foi recebido para o host.")
         clean_sdp=offer_sdp
         pc=RTCPeerConnection(RTCConfiguration(iceServers=ice_servers))
-        print("TURN configurado no host; servidores ICE: "+str(len(ice_servers)),flush=True)
+        print("TURN sobre TLS/TCP (turns:443) configurado no host; servidores ICE: "+str(len(ice_servers)),flush=True)
         pc.addTrack(screen); pc.addTrack(audio)
         @pc.on("datachannel")
         def on_datachannel(channel):
