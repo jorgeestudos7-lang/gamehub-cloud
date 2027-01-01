@@ -628,15 +628,30 @@ class Manager(tk.Tk):
             messagebox.showwarning(APP, "Este jogo ainda não está publicado no catálogo web.")
             return
         try:
-            exe = Path(self.exe.get().strip()).resolve()
+            exe_text = self.exe.get().strip()
             root = Path(self.rootdir.get()).resolve()
             rom_text = self.rom.get().strip()
             rom = Path(rom_text).resolve() if rom_text else None
-            work = Path(self.workdir.get().strip() or (rom.parent if rom else exe.parent)).resolve()
             if not root.is_dir():
                 raise ValueError("A pasta raiz permitida não existe.")
+            if not exe_text and rom:
+                messagebox.showinfo(APP, "Para abrir uma ROM de Nintendo 64, o WinManager também precisa do emulador Project64.exe. Selecione o executável do Project64 na próxima janela.")
+                selected_exe = filedialog.askopenfilename(
+                    title="Selecione o Project64.exe",
+                    initialdir=str(root),
+                    filetypes=[("Project64", "Project64.exe"), ("Executável Windows", "*.exe")])
+                if not selected_exe:
+                    raise ValueError("Nenhum emulador foi selecionado. Escolha o Project64.exe e tente salvar novamente.")
+                self.exe.set(selected_exe)
+                exe_text = selected_exe
+                if not self.workdir.get().strip():
+                    self.workdir.set(str(Path(selected_exe).parent))
+            if not exe_text:
+                raise ValueError("Selecione o executável do jogo (.exe). Para ROMs N64, selecione o Project64.exe.")
+            exe = Path(exe_text).resolve()
+            work = Path(self.workdir.get().strip() or (rom.parent if rom else exe.parent)).resolve()
             if not exe.is_file() or exe.suffix.lower() != ".exe" or (root not in exe.parents and exe != root):
-                raise ValueError("Selecione um executável .exe existente dentro da pasta raiz permitida.")
+                raise ValueError("O executável selecionado precisa ser um .exe existente dentro da pasta raiz permitida. Para N64, escolha Project64.exe.")
             if not work.is_dir() or (root not in work.parents and work != root):
                 raise ValueError("A pasta de trabalho precisa existir dentro da pasta raiz permitida.")
             if rom and (not rom.is_file() or rom.suffix.lower() not in (".z64", ".n64", ".v64") or (root not in rom.parents and rom != root)):
