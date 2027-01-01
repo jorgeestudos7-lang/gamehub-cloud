@@ -51,6 +51,7 @@ export default function AccountPage() {
   const [pixAttemptKey, setPixAttemptKey] = useState<string | null>(null);
   const [payment, setPayment] = useState<CreditOrder | null>(null);
   const [busy, setBusy] = useState(false);
+  const [launchingGameId, setLaunchingGameId] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -176,6 +177,34 @@ export default function AccountPage() {
     setCodeSent(false); setOtp(""); setMessage("Você saiu da sua conta.");
   }
 
+  async function startGame(game: PlayerGame) {
+    if (!game.enabled || launchingGameId) return;
+    setLaunchingGameId(game.id);
+    setMessage("");
+    try {
+      const response = await fetch("/api/sessions/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ game_id: game.id }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        if (result.play_url) {
+          setMessage(result.error || "Você já possui uma sessão em andamento. Abrindo o player.");
+          window.location.assign(result.play_url);
+          return;
+        }
+        throw new Error(result.error || "Não foi possível iniciar o jogo.");
+      }
+      setMessage(result.notice || "Preparando seu jogo...");
+      window.location.assign(result.play_url);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Falha ao iniciar o streaming.");
+    } finally {
+      setLaunchingGameId(null);
+    }
+  }
+
   async function buyCredits() {
     setBusy(true); setMessage("");
     const attemptKey = crypto.randomUUID();
@@ -296,7 +325,7 @@ export default function AccountPage() {
 
         {activeTab === "jogos" && <section className="player-content">
           <div className="player-section-heading"><div><span className="admin-eyebrow">CATÁLOGO SKY HUB</span><h2>Jogos disponíveis na plataforma</h2><p>Explore os títulos publicados. Quando uma sessão de streaming for liberada para sua conta, você poderá abri-la pelo Histórico.</p></div></div>
-          <div className="player-full-game-grid">{games.map(game => <article key={game.id}>{game.image_url ? <img src={game.image_url} alt={game.title} /> : <div className="player-game-placeholder">SKY HUB</div>}<div><span>{game.genre || "CLOUD GAMING"}</span><strong>{game.title}</strong><small>{game.description || "Prepare-se para jogar nas nuvens."}</small><b>{game.enabled ? "HABILITADO PARA STREAMING" : "EM BREVE"}</b></div></article>)}</div>
+          <div className="player-full-game-grid">{games.map(game => <article key={game.id}>{game.image_url ? <img src={game.image_url} alt={game.title} /> : <div className="player-game-placeholder">SKY HUB</div>}<div><span>{game.genre || "CLOUD GAMING"}</span><strong>{game.title}</strong><small>{game.description || "Prepare-se para jogar nas nuvens."}</small><b>{game.enabled ? "HABILITADO PARA STREAMING" : "EM BREVE"}</b><button type="button" className="player-primary-button" disabled={!game.enabled || launchingGameId !== null} onClick={() => void startGame(game)}>{launchingGameId === game.id ? "PREPARANDO JOGO..." : game.enabled ? "JOGAR AGORA ↗" : "INDISPONÍVEL"}</button></div></article>)}</div>
           {!games.length && <div className="player-empty">Nenhum jogo publicado no momento.</div>}
         </section>}
 
