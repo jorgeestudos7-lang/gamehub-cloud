@@ -202,13 +202,13 @@ async def stream_session(config, session_id, game_id, processes):
             if not isinstance(urls,list): continue
             valid=[u for u in urls if isinstance(u,str) and (u.startswith("stun:") or (u.startswith("turns:") and "transport=tcp" in u))]
             if not valid: continue
-            if any(u.startswith("turn:") for u in valid):
+            if any(u.startswith(("turn:", "turns:")) for u in valid):
                 if not server.get("username") or not server.get("credential"): continue
                 ice_servers.append(RTCIceServer(urls=valid,username=server["username"],credential=server["credential"]))
             else:
                 ice_servers.append(RTCIceServer(urls=valid))
         if not any(server.username and server.credential for server in ice_servers):
-            raise RuntimeError("Nenhum servidor TURN/UDP utilizável foi recebido para o host.")
+            raise RuntimeError("Nenhum servidor TURN/TLS sobre TCP utilizável foi recebido para o host.")
         clean_sdp=offer_sdp
         pc=RTCPeerConnection(RTCConfiguration(iceServers=ice_servers))
         print("TURN sobre TLS/TCP (turns:443) configurado no host; servidores ICE: "+str(len(ice_servers)),flush=True)
