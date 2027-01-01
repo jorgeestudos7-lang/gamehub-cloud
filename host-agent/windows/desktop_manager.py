@@ -69,6 +69,7 @@ class Manager(tk.Tk):
         self.build_shell()
         self.refresh_games()
         self.refresh_status()
+        self.after(1800, lambda: self.check_for_updates(show_dialog=False))
 
     def read_config(self):
         try:
@@ -127,7 +128,9 @@ class Manager(tk.Tk):
         self.status_badge = tk.Label(top, text="●  HOST OFFLINE", bg="#392b28", fg="#f4bd83",
                                      padx=13, pady=8, font=("Segoe UI", 8, "bold"))
         self.status_badge.pack(side="right")
-        ttk.Button(top, text="Atualizações", command=self.check_for_updates).pack(side="right", padx=(0, 10))
+        self.update_status = tk.Label(top, text="●  Verificando atualizações…", bg=BG, fg=MUTED, font=("Segoe UI", 8, "bold"))
+        self.update_status.pack(side="right", padx=(0, 12))
+        ttk.Button(top, text="Atualizações", command=lambda: self.check_for_updates(show_dialog=True)).pack(side="right", padx=(0, 10))
         tk.Frame(self.main, bg=BORDER, height=1).pack(fill="x", padx=30)
         self.content = tk.Frame(self.main, bg=BG, padx=30, pady=24)
         self.content.pack(fill="both", expand=True)
@@ -268,10 +271,27 @@ class Manager(tk.Tk):
         ttk.Button(actions, text="Recarregar", command=self.refresh_games).pack(side="left", padx=(0, 6))
         ttk.Button(actions, text="Sincronizar catálogo web", style="Accent.TButton", command=lambda: self.refresh_games(show_errors=True)).pack(side="left", padx=(0, 6))
         ttk.Button(actions, text="Remover vínculo", style="Danger.TButton", command=self.remove_game).pack(side="left")
-        form = self.panel(body, 18)
-        form.pack(side="left", fill="y", padx=(10, 0))
-        form.configure(width=420, height=720)
-        form.pack_propagate(False)
+        form_shell = self.panel(body, 10)
+        form_shell.pack(side="left", fill="y", padx=(10, 0))
+        form_shell.configure(width=440)
+        form_shell.pack_propagate(False)
+        form_area = tk.Frame(form_shell, bg=PANEL)
+        form_area.pack(fill="both", expand=True)
+        form_canvas = tk.Canvas(form_area, bg=PANEL, highlightthickness=0, bd=0)
+        form_scroll = ttk.Scrollbar(form_area, orient="vertical", command=form_canvas.yview)
+        form_canvas.configure(yscrollcommand=form_scroll.set)
+        form_scroll.pack(side="right", fill="y")
+        form_canvas.pack(side="left", fill="both", expand=True)
+        form = tk.Frame(form_canvas, bg=PANEL)
+        form_window = form_canvas.create_window((0, 0), window=form, anchor="nw")
+        form.bind("<Configure>", lambda _e: form_canvas.configure(scrollregion=form_canvas.bbox("all")))
+        form_canvas.bind("<Configure>", lambda e: form_canvas.itemconfigure(form_window, width=e.width))
+        form_canvas.bind_all("<MouseWheel>", lambda e: form_canvas.yview_scroll(int(-1 * (e.delta / 120)), "units") if self.current_page == "catalog" else None)
+        form_footer = tk.Frame(form_shell, bg=PANEL)
+        form_footer.pack(fill="x", side="bottom", pady=(8, 0))
+        tk.Frame(form_footer, bg=BORDER, height=1).pack(fill="x", pady=(0, 8))
+        ttk.Button(form_footer, text="SALVAR E PUBLICAR NO SERVIDOR", style="Accent.TButton", command=self.link_selected_game).pack(fill="x", pady=(0, 5))
+        ttk.Button(form_footer, text="Cadastrar novo jogo no catálogo", command=self.add_game).pack(fill="x")
         tk.Label(form, text="Adicionar / editar jogo", bg=PANEL, fg=TEXT, font=("Segoe UI", 13, "bold")).pack(anchor="w")
         tk.Label(form, text="Os caminhos devem permanecer dentro da pasta raiz permitida.", bg=PANEL, fg=MUTED, font=("Segoe UI", 8), wraplength=370).pack(anchor="w", pady=(5, 8))
         self.gid = tk.StringVar()
@@ -292,8 +312,7 @@ class Manager(tk.Tk):
         self.field(form, "Argumentos opcionais", self.args)
         self.field(form, "Imagem de capa (PNG, JPG ou WebP)", self.image)
         ttk.Button(form, text="Selecionar imagem de capa", command=self.choose_image).pack(anchor="w", pady=(2, 8))
-        ttk.Button(form, text="SALVAR E PUBLICAR NO SERVIDOR", style="Accent.TButton", command=self.link_selected_game).pack(anchor="w", pady=(8, 0))
-        ttk.Button(form, text="Cadastrar novo jogo no catálogo", command=self.add_game).pack(anchor="w", pady=(6, 0))
+
 
     def build_stream(self):
         page = tk.Frame(self.content, bg=BG)
@@ -742,7 +761,9 @@ class Manager(tk.Tk):
         self.auth_metric.configure(text="Conectada" if self.access_token else "Desconectada")
         self.network_metric.configure(text="Configurada" if self.config_data.get("cloud_url") and self.config_data.get("host_id") else "Pendente")
 
-    def check_for_updates(self):
+    def check_for_updates(self, show_dialog=True):
+        if hasattr(self, "update_status"):
+            self.update_status.configure(text="●  Consultando servidor de atualizações…", fg="#f0bd73")
         try:
             req = urllib.request.Request("https://api.github.com/repos/jorgeestudos7-lang/gamehub-cloud/releases/latest",
                                          headers={"Accept": "application/vnd.github+json", "User-Agent": "SkyHub-Windows"})
@@ -755,27 +776,44 @@ class Manager(tk.Tk):
             latest = tag[len(prefix):]
             def ver(v):
                 p = v.split(".")
-                if len(p) != 3 or not all(x.isdigit() for x in p): raise ValueError("Formato de versão inválido.")
+                if len(p) != 3 or not all(x.isdigit() for x in p):
+                    raise ValueError("Formato de versão inválido.")
                 return tuple(map(int, p))
             if ver(latest) <= ver(APP_VERSION):
-                messagebox.showinfo(APP, "O Sky Hub já está atualizado. Versão " + APP_VERSION)
+                if hasattr(self, "update_status"):
+                    self.update_status.configure(text="●  Servidor conectado · Aplicativo atualizado", fg=GREEN)
+                if show_dialog:
+                    messagebox.showinfo(APP, "O Sky Hub já está atualizado.\\nVersão instalada: " + APP_VERSION + "\\nServidor: conectado.")
+                return
+            if hasattr(self, "update_status"):
+                self.update_status.configure(text="●  Nova versão " + latest + " disponível", fg=GREEN)
+            prompt = "Nova versão " + latest + " disponível (instalada: " + APP_VERSION + "). Deseja baixar e instalar agora?"
+            if not messagebox.askyesno(APP, prompt):
                 return
             assets = {a.get("name"): a.get("browser_download_url") for a in release.get("assets", [])}
             urls = [assets.get("SkyHub-Streaming-Host-Setup.exe"), assets.get("SkyHub-Streaming-Host-Setup.exe.sha256")]
-            if not all(urls): raise ValueError("A central não publicou instalador e checksum.")
+            if not all(urls):
+                raise ValueError("A central não publicou o instalador e o checksum SHA-256.")
             def get(url):
-                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent":"SkyHub-Windows"}), timeout=180) as r: return r.read()
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "SkyHub-Windows"}), timeout=180) as r:
+                    return r.read()
             expected = get(urls[1]).decode("ascii").strip().split()[0].lower()
             data = get(urls[0])
-            if hashlib.sha256(data).hexdigest() != expected: raise ValueError("Checksum SHA-256 inválido; instalação bloqueada.")
-            if not messagebox.askyesno(APP, f"Nova versão {latest} disponível. Deseja baixar e instalar agora? O aplicativo será fechado durante a atualização."): return
+            if hashlib.sha256(data).hexdigest() != expected:
+                raise ValueError("Checksum SHA-256 inválido; instalação bloqueada.")
             fd, path = tempfile.mkstemp(prefix="SkyHub-Update-", suffix=".exe")
-            with os.fdopen(fd, "wb") as stream: stream.write(data)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+            if hasattr(self, "update_status"):
+                self.update_status.configure(text="●  Atualização validada · iniciando instalador", fg=GREEN)
             subprocess.Popen([path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"],
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self.destroy()
         except Exception as exc:
-            messagebox.showerror(APP, "Falha ao verificar/instalar atualização: " + str(exc))
+            if hasattr(self, "update_status"):
+                self.update_status.configure(text="●  Servidor de atualizações indisponível", fg=RED)
+            if show_dialog:
+                messagebox.showerror(APP, "Falha ao verificar/instalar atualização: " + str(exc))
 
 if __name__ == "__main__":
     if "--worker" in sys.argv:
