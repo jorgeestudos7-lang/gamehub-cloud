@@ -40,14 +40,10 @@ export default function PlaySessionPage(){
    channelRef.current=input;
    let offerPosted=false;
    let signalQueue=Promise.resolve();
-   const withIceCredentials=(sdp:string)=>{
-    const encoded=btoa(unescape(encodeURIComponent(JSON.stringify(iceServers)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
-    return sdp.replace(/\s*$/,"")+"\r\na=x-skyhub-ice:"+encoded+"\r\n";
-   };
    const publishOffer=()=>{
     const rawSdp=pc.localDescription?.sdp;
     if(!rawSdp)return;
-    const sdp=withIceCredentials(rawSdp);
+    const sdp=rawSdp;
     signalQueue=signalQueue.then(async()=>{
      const response=await fetch("/api/sessions/"+params.id+"/signal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"offer",sdp})});
      if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.error||"Falha ao enviar candidato ICE.");}
@@ -55,7 +51,7 @@ export default function PlaySessionPage(){
    };
    pc.onicecandidate=()=>{if(offerPosted)publishOffer();};
    const offer=await pc.createOffer();await pc.setLocalDescription(offer);
-   const posted=await fetch("/api/sessions/"+params.id+"/signal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"offer",sdp:withIceCredentials(pc.localDescription?.sdp||"")})});
+   const posted=await fetch("/api/sessions/"+params.id+"/signal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"offer",sdp:pc.localDescription?.sdp||""})});
    if(!posted.ok){const body=await posted.json();throw new Error(body.error||"Não foi possível enviar a oferta WebRTC.");}
    offerPosted=true;
    publishOffer();
