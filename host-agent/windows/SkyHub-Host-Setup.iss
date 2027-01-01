@@ -40,11 +40,9 @@ Source: "{#SourceDir}configure-stream-host.ps1"; DestDir: "{app}"; Flags: ignore
 Source: "{#SourceDir}stream-dist\*"; DestDir: "{app}\stream-host"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Sky Hub Host Agent - Instrucoes"; Filename: "{app}\README.md"
-Name: "{group}\Configurar conexao Sky Hub"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\configure-stream-host.ps1"""
-Name: "{group}\Iniciar Sky Hub Stream Host"; Filename: "{app}\stream-host\SkyHub-Stream-Host.exe"; WorkingDir: "{app}\stream-host"
-Name: "{autodesktop}\Sky Hub Stream Host"; Filename: "{app}\stream-host\SkyHub-Stream-Host.exe"; WorkingDir: "{app}\stream-host"
-
+Name: "{group}\Sky Hub Games Cloud"; Filename: "{app}\stream-host\SkyHub-Stream-Host.exe"; WorkingDir: "{app}\stream-host"
+Name: "{autodesktop}\Sky Hub Games Cloud"; Filename: "{app}\stream-host\SkyHub-Stream-Host.exe"; WorkingDir: "{app}\stream-host"
+Name: "{group}\Instrucoes Sky Hub"; Filename: "{app}\README.md"
 
 [Run]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install-windows.ps1"" -AllowUnsupportedWindows10"; StatusMsg: "Instalando o agente local Sky Hub..."; Flags: runhidden waituntilterminated
