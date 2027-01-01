@@ -3,7 +3,14 @@ import json, os, subprocess, sys, urllib.request, tkinter as tk, hashlib, tempfi
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog
 
-APP = "WINMANAGER — Sky Hub Games Cloud"\nAPP_VERSION = "0.3.1"
+APP = "WINMANAGER — Sky Hub Games Cloud"\ndef get_app_version():
+    try:
+        version_file = Path(sys.executable).parent / "VERSION.txt"
+        if version_file.is_file(): return version_file.read_text(encoding="utf-8").strip()
+    except Exception: pass
+    return "0.3.1"
+
+APP_VERSION = get_app_version()
 ROOT = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "SkyHub" / "HostAgent"
 CONFIG_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "SkyHub" / "HostAgent"
 CONFIG = CONFIG_DIR / "stream-agent.json"
