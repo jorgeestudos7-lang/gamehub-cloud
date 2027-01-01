@@ -270,7 +270,7 @@ class Manager(tk.Tk):
         ttk.Button(actions, text="Remover vínculo", style="Danger.TButton", command=self.remove_game).pack(side="left")
         form = self.panel(body, 18)
         form.pack(side="left", fill="y", padx=(10, 0))
-        form.configure(width=420)
+        form.configure(width=420, height=720)
         form.pack_propagate(False)
         tk.Label(form, text="Adicionar / editar jogo", bg=PANEL, fg=TEXT, font=("Segoe UI", 13, "bold")).pack(anchor="w")
         tk.Label(form, text="Os caminhos devem permanecer dentro da pasta raiz permitida.", bg=PANEL, fg=MUTED, font=("Segoe UI", 8), wraplength=370).pack(anchor="w", pady=(5, 8))
