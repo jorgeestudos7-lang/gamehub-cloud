@@ -66,10 +66,17 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r host-agent/windows/requirements-stream.txt
 
-      - name: Generate Sky Hub application icon\n        shell: pwsh\n        run: |\n          python -m pip install pillow\n          python host-agent/windows/create_app_icon.py\n\n      - name: Package WebRTC host executable
+      - name: Generate Sky Hub application icon\n        shell: pwsh\n        run: |\n          python -m pip install pillow\n          python host-agent/windows/create_app_icon.py\n\n      - name: Generate build version
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --onedir --icon host-agent/windows/skyhub.ico --name SkyHub-Stream-Host --collect-all aiortc --collect-all av --collect-all aioice --collect-all soundcard --collect-all mss --collect-all PIL --collect-all cryptography --collect-all pylibsrtp --hidden-import stream_host host-agent/windows/desktop_manager.py
+          "0.3.${{ github.run_number }}" | Set-Content -Path host-agent/windows/VERSION.txt -Encoding ascii
+          $env:SKYHUB_APP_VERSION = "0.3.${{ github.run_number }}"
+          Add-Content -Path $env:GITHUB_ENV -Value "SKYHUB_APP_VERSION=$env:SKYHUB_APP_VERSION"
+
+      - name: Package WebRTC host executable
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --icon host-agent/windows/skyhub.ico --add-data "host-agent/windows/VERSION.txt;." --name SkyHub-Stream-Host --collect-all aiortc --collect-all av --collect-all aioice --collect-all soundcard --collect-all mss --collect-all PIL --collect-all cryptography --collect-all pylibsrtp --hidden-import stream_host host-agent/windows/desktop_manager.py
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
           New-Item -ItemType Directory -Path host-agent/windows/stream-dist -Force | Out-Null
           Copy-Item -Path "dist/SkyHub-Stream-Host/*" -Destination "host-agent/windows/stream-dist" -Recurse -Force
@@ -84,7 +91,7 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { throw "Inno Setup compiler not found." }
-          & $iscc "host-agent/windows/SkyHub-Host-Setup.iss"
+          & $iscc "/DSkyHubAppVersion=$env:SKYHUB_APP_VERSION" "host-agent/windows/SkyHub-Host-Setup.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
           $exe = "host-agent/windows/output/SkyHub-Streaming-Host-Setup.exe"
           if (-not (Test-Path $exe -PathType Leaf)) { throw "Installer EXE was not produced." }
