@@ -17,7 +17,7 @@ function config() {
 async function authorize(request: Request) {
   const settings = config();
   if (!settings) return { response: NextResponse.json({ error: "backend_not_configured" }, { status: 503 }) };
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!token || token.length < 40 || token.length > 8192) {
     return { response: NextResponse.json({ error: "authentication_required" }, { status: 401 }) };
   }
