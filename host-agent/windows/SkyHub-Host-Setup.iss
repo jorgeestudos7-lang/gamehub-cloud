@@ -1,5 +1,5 @@
 #define MyAppName "Sky Hub Games Cloud"
-#define MyAppVersion "0.3.0"
+#define MyAppVersion "0.3.1"
 #define MyPublisher "Sky Hub Games Cloud"
 #define SourceDir AddBackslash(SourcePath)
 
@@ -14,13 +14,13 @@ OutputDir=output
 OutputBaseFilename=SkyHub-Streaming-Host-Setup
 Compression=lzma2
 SolidCompression=yes
-WizardStyle=modern
+WizardStyle=modern\nSetupIconFile=skyhub.ico
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 UninstallDisplayName=Sky Hub Host Agent
 Uninstallable=yes
-CloseApplications=no
+CloseApplications=yes\nRestartApplications=yes
 DisableProgramGroupPage=yes
 SetupLogging=yes
 
