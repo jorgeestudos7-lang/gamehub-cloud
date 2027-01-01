@@ -18,7 +18,7 @@ export async function GET(request:Request,context:{params:Promise<{id:string}>})
  if(!["provisioning","active"].includes(session.status))return NextResponse.json({error:"session_not_active"},{status:409});
 
  const rawToken=process.env.TURNIX_API_TOKEN||"";
- const tokenParts=[...new Set(rawToken.split(/\\s+/).filter(Boolean))];
+ const tokenParts=[...new Set(rawToken.split(/\s+/).filter(Boolean))];
  if(tokenParts.length!==1)return NextResponse.json({error:"turn_service_not_configured",detail:"TURNIX_API_TOKEN inválido ou com linhas duplicadas."},{status:503});
  const token=tokenParts[0];
  const forwarded=request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
