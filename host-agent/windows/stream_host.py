@@ -1,5 +1,5 @@
 from __future__ import annotations
-import argparse, asyncio, ctypes, json, os, subprocess, sys, time, urllib.request, urllib.error
+import argparse, asyncio, base64, ctypes, json, os, subprocess, sys, time, urllib.request, urllib.error
 from pathlib import Path
 
 import av
@@ -143,7 +143,7 @@ async def receive_trickled_candidates(config, session_id, pc, known_candidates):
             print("Aviso ao receber candidato ICE: "+str(exc)[:180],flush=True)
         await asyncio.sleep(.5)
 
-async def stream_session(config, session_id, game_id):
+async def stream_session(config, session_id, game_id, processes):
     profiles=load_json(GAMES).get("games",{})
     profile=profiles.get(game_id)
     if not isinstance(profile,dict) or profile.get("enabled") is not True:
@@ -171,17 +171,8 @@ async def stream_session(config, session_id, game_id):
     except Exception:
         screen.stop(); audio.stop()
         raise
-    pc=RTCPeerConnection(RTCConfiguration(iceServers=[RTCIceServer(urls=["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"])]))
-    pc.addTrack(screen); pc.addTrack(audio)
-    @pc.on("datachannel")
-    def on_datachannel(channel):
-        @channel.on("message")
-        def on_message(message):
-            if not isinstance(message,str) or len(message)>2048: return
-            try:
-                payload=json.loads(message)
-                if isinstance(payload,dict): apply_input(channel,payload,screen)
-            except Exception: pass
+    processes[session_id]=process
+    pc=None
     completed=False
     try:
         deadline=time.monotonic()+180
@@ -198,8 +189,41 @@ async def stream_session(config, session_id, game_id):
                 break
             await asyncio.sleep(1)
         if not offer: raise TimeoutError("O jogador não iniciou o player WebRTC.")
-        await pc.setRemoteDescription(RTCSessionDescription(sdp=offer["sdp"],type="offer"))
-        known_candidates={line for line in offer["sdp"].splitlines() if line.startswith("a=candidate:")}
+        offer_sdp=offer["sdp"]
+        ice_servers=[RTCIceServer(urls=["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"])]
+        marker=next((line.split(":",1)[1].strip() for line in offer_sdp.splitlines() if line.startswith("a=x-skyhub-ice:")),None)
+        if marker:
+            try:
+                raw=base64.urlsafe_b64decode(marker+"="*((4-len(marker)%4)%4))
+                supplied=json.loads(raw.decode("utf-8"))
+                parsed=[]
+                for server in supplied:
+                    if not isinstance(server,dict): continue
+                    urls=server.get("urls",[])
+                    if isinstance(urls,str): urls=[urls]
+                    if not isinstance(urls,list): continue
+                    stun=[u for u in urls if isinstance(u,str) and u.startswith("stun:")]
+                    turn=[u for u in urls if isinstance(u,str) and u.startswith("turn:") and "transport=udp" in u]
+                    if stun: parsed.append(RTCIceServer(urls=stun))
+                    if turn and server.get("username") and server.get("credential"):
+                        parsed.append(RTCIceServer(urls=turn,username=server["username"],credential=server["credential"]))
+                if parsed: ice_servers=parsed
+            except Exception as exc:
+                raise RuntimeError("Credenciais ICE recebidas do player são inválidas: "+str(exc)[:160])
+        clean_sdp="\r\n".join(line for line in offer_sdp.splitlines() if not line.startswith("a=x-skyhub-ice:"))
+        pc=RTCPeerConnection(RTCConfiguration(iceServers=ice_servers))
+        pc.addTrack(screen); pc.addTrack(audio)
+        @pc.on("datachannel")
+        def on_datachannel(channel):
+            @channel.on("message")
+            def on_message(message):
+                if not isinstance(message,str) or len(message)>2048: return
+                try:
+                    payload=json.loads(message)
+                    if isinstance(payload,dict): apply_input(channel,payload,screen)
+                except Exception: pass
+        await pc.setRemoteDescription(RTCSessionDescription(sdp=clean_sdp,type="offer"))
+        known_candidates={line for line in clean_sdp.splitlines() if line.startswith("a=candidate:")}
         candidate_task=asyncio.create_task(receive_trickled_candidates(config,session_id,pc,known_candidates))
         answer=await pc.createAnswer()
         await pc.setLocalDescription(answer)
@@ -225,10 +249,18 @@ async def stream_session(config, session_id, game_id):
             candidate_task.cancel()
             try: await candidate_task
             except BaseException: pass
-        await pc.close()
+        if pc is not None:
+            await pc.close()
         screen.stop(); audio.stop()
-        if process.poll() is None:
+        task=asyncio.current_task()
+        cancelled=bool(task and task.cancelling())
+        if process.poll() is None and cancelled:
             subprocess.run(["taskkill.exe","/PID",str(process.pid),"/T","/F"],capture_output=True,timeout=15)
+            processes.pop(session_id,None)
+        elif process.poll() is None:
+            print(f"Jogo mantido aberto após falha de conexão; sessão {session_id}. Use Encerrar sessão para fechar.",flush=True)
+        else:
+            processes.pop(session_id,None)
         if completed:
             try: request(config["cloud_url"].rstrip("/")+"/api/host-agent/stream?session_id="+session_id,config["host_token"],"DELETE")
             except Exception: pass
@@ -245,6 +277,7 @@ async def main_loop():
         if not config.get(key): raise RuntimeError("Configuração ausente: "+key)
     base=config["cloud_url"].rstrip("/")+"/api/host-agent"
     running={}
+    processes={}
     while True:
         try:
             request(base,config["host_token"],"POST",{"action":"heartbeat"})
@@ -257,7 +290,11 @@ async def main_loop():
                 if cmd=="start_stream":
                     sid=str(payload.get("session_id","")); gid=str(payload.get("game_id",""))
                     if sid and gid and sid not in running:
-                        task=asyncio.create_task(stream_session(config,sid,gid))
+                        for old_sid,old_process in list(processes.items()):
+                            if old_process.poll() is None:
+                                subprocess.run(["taskkill.exe","/PID",str(old_process.pid),"/T","/F"],capture_output=True,timeout=15)
+                            processes.pop(old_sid,None)
+                        task=asyncio.create_task(stream_session(config,sid,gid,processes))
                         running[sid]=task
                         def completed(done, session=sid):
                             running.pop(session,None)
@@ -275,6 +312,9 @@ async def main_loop():
                         try: await task
                         except BaseException: pass
                         running.pop(sid,None)
+                    process=processes.pop(sid,None)
+                    if process and process.poll() is None:
+                        subprocess.run(["taskkill.exe","/PID",str(process.pid),"/T","/F"],capture_output=True,timeout=15)
                     status="completed"; message="session_stopped"
                 elif cmd=="ping":
                     status="completed"; message="pong"
