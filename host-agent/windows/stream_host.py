@@ -190,12 +190,11 @@ async def stream_session(config, session_id, game_id):
             result=request(config["cloud_url"].rstrip("/")+"/api/host-agent/stream?session_id="+session_id,config["host_token"])
             if result.get("offer"):
                 offer=result["offer"]
-                servers=result.get("ice_servers")
-                if isinstance(servers,list) and servers:
-                    pc.setConfiguration(RTCConfiguration(iceServers=[
-                        RTCIceServer(urls=item.get("urls"),username=item.get("username"),credential=item.get("credential"))
-                        for item in servers if isinstance(item,dict) and item.get("urls")
-                    ]))
+                # aiortc não oferece RTCPeerConnection.setConfiguration().
+                # A conexão mantém os servidores ICE definidos no construtor.
+                servers=result.get("ice_servers") or []
+                if servers:
+                    print("Configuração ICE recebida; usando servidores suportados na criação do peer.",flush=True)
                 break
             await asyncio.sleep(1)
         if not offer: raise TimeoutError("O jogador não iniciou o player WebRTC.")
