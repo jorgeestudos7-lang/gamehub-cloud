@@ -629,6 +629,51 @@ class Manager(tk.Tk):
             messagebox.showerror(APP, "Não foi possível liberar o jogo. O vínculo local ficou desativado.\n" + str(exc))
             self.refresh_games()
 
+    def remove_game(self):
+        selection = self.game_list.selection()
+        gid = selection[0] if selection else self.gid.get().strip()
+        if not gid:
+            messagebox.showwarning(APP, "Selecione um jogo para remover o vínculo.")
+            return
+
+        profile = self.games.get(gid)
+        game = self.catalog_games.get(gid, {})
+        game_id = (profile or {}).get("game_id") or game.get("id")
+        if not profile and not game_id:
+            messagebox.showwarning(APP, "O jogo selecionado não possui vínculo neste host.")
+            return
+        if not messagebox.askyesno(APP, f"Deseja remover o vínculo de \"{(profile or {}).get('title') or game.get('title') or gid}\" deste computador? O jogo continuará no catálogo da plataforma."):
+            return
+
+        # Primeiro desabilita o vínculo remoto. Se a API falhar, preserva o perfil local.
+        try:
+            if game_id:
+                if not self.access_token or not self.config_data.get("host_id"):
+                    raise ValueError("Entre como administrador e configure o ID do host antes de remover um vínculo remoto.")
+                cloud = self.config_data.get("cloud_url", "").rstrip("/")
+                http(cloud + "/api/host-manager/catalog", "POST",
+                     {"host_id": self.config_data["host_id"], "game_id": game_id,
+                      "enabled": False}, self.auth_headers())
+
+            if gid in self.games:
+                del self.games[gid]
+                ROOT.mkdir(parents=True, exist_ok=True)
+                tmp = GAMES.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps({"games": self.games}, indent=2), encoding="utf-8")
+                tmp.replace(GAMES)
+
+            self.gid.set("")
+            self.gtitle.set("")
+            self.exe.set("")
+            self.workdir.set("")
+            self.args.set("")
+            self.image.set("")
+            self.refresh_games()
+            messagebox.showinfo(APP, "Vínculo removido deste host. O jogo permanece no catálogo web.")
+        except Exception as exc:
+            messagebox.showerror(APP, "Não foi possível remover o vínculo. O perfil local foi preservado.\\n" + str(exc))
+            self.refresh_games()
+
     def start_worker(self):
         if self.worker and self.worker.poll() is None:
             messagebox.showinfo(APP, "Host já está em execução.")
