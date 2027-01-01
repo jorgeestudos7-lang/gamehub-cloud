@@ -4,6 +4,7 @@ from pathlib import Path
 from tkinter import ttk, messagebox, filedialog
 
 APP = "WINMANAGER — Sky Hub Games Cloud"
+# Catalog synchronization authenticates with the current administrator Supabase access token.
 def get_app_version():
     try:
         version_file = Path(sys.executable).parent / "VERSION.txt"
