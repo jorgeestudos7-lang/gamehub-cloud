@@ -106,7 +106,9 @@ async def wait_ice_complete(pc):
     deadline=time.monotonic()+20
     while pc.iceGatheringState!="complete" and time.monotonic()<deadline:
         await asyncio.sleep(.1)
-    if pc.iceGatheringState!="complete": raise TimeoutError("ICE gathering timed out")
+    if pc.iceGatheringState!="complete":
+        sdp=pc.localDescription.sdp if pc.localDescription else ""
+        if "a=candidate:" not in sdp: raise TimeoutError("ICE gathering timed out without usable candidates")
 
 async def stream_session(config, session_id, game_id):
     profiles=load_json(GAMES).get("games",{})
@@ -154,7 +156,14 @@ async def stream_session(config, session_id, game_id):
         while time.monotonic()<deadline:
             result=request(config["cloud_url"].rstrip("/")+"/api/host-agent/stream?session_id="+session_id,config["host_token"])
             if result.get("offer"):
-                offer=result["offer"]; break
+                offer=result["offer"]
+                servers=result.get("ice_servers")
+                if isinstance(servers,list) and servers:
+                    pc.setConfiguration(RTCConfiguration(iceServers=[
+                        RTCIceServer(urls=item.get("urls"),username=item.get("username"),credential=item.get("credential"))
+                        for item in servers if isinstance(item,dict) and item.get("urls")
+                    ]))
+                break
             await asyncio.sleep(1)
         if not offer: raise TimeoutError("O jogador não iniciou o player WebRTC.")
         await pc.setRemoteDescription(RTCSessionDescription(sdp=offer["sdp"],type="offer"))
