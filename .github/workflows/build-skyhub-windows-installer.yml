@@ -82,7 +82,7 @@ jobs:
       - name: Package WebRTC host executable
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --onedir --icon host-agent/windows/skyhub.ico --add-data "host-agent/windows/VERSION.txt;." --name SkyHub-Stream-Host --collect-all aiortc --collect-all av --collect-all aioice --collect-all soundcard --collect-all mss --collect-all PIL --collect-all cryptography --collect-all pylibsrtp --hidden-import stream_host host-agent/windows/desktop_manager.py
+          python -m PyInstaller --noconfirm --clean --onedir --noconsole --icon host-agent/windows/skyhub.ico --add-data "host-agent/windows/VERSION.txt;." --name SkyHub-Stream-Host --collect-all aiortc --collect-all av --collect-all aioice --collect-all soundcard --collect-all mss --collect-all PIL --collect-all cryptography --collect-all pylibsrtp --hidden-import stream_host host-agent/windows/desktop_manager.py
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
           New-Item -ItemType Directory -Path host-agent/windows/stream-dist -Force | Out-Null
           Copy-Item -Path "dist/SkyHub-Stream-Host/*" -Destination "host-agent/windows/stream-dist" -Recurse -Force
