@@ -571,16 +571,22 @@ class Manager(tk.Tk):
             messagebox.showerror(APP, "ID inválido. Use slug com letras, números, hífen ou sublinhado.")
             return
         try:
-            exe = Path(self.exe.get().strip()).resolve()
-            root = Path(self.rootdir.get()).resolve()
-            rom_text = self.rom.get().strip()
-            rom = Path(rom_text).resolve() if rom_text else None
-            work = Path(self.workdir.get().strip() or (rom.parent if rom else exe.parent)).resolve()
+            exe_text = os.path.expandvars(self.exe.get().strip().strip('"').strip())
+            if not exe_text:
+                raise ValueError("Selecione o executável do jogo ou o Project64.exe.")
+            exe = Path(exe_text).expanduser().resolve(strict=True)
+            root = Path(self.rootdir.get()).expanduser().resolve()
+            rom_text = os.path.expandvars(self.rom.get().strip().strip('"').strip())
+            rom = Path(rom_text).expanduser().resolve(strict=True) if rom_text else None
+            work_text = self.workdir.get().strip().strip('"').strip()
+            work = Path(work_text).expanduser().resolve() if work_text else (rom.parent if rom else exe.parent)
         except Exception:
             messagebox.showerror(APP, "Caminho inválido.")
             return
-        if not exe.is_file() or exe.suffix.lower() != ".exe" or root not in exe.parents or (root not in work.parents and work != root) or not work.is_dir():
-            messagebox.showerror(APP, "O executável (.exe ou Project64.exe) e a pasta de trabalho precisam existir dentro da pasta raiz permitida.")
+        is_project64_rom = bool(rom and exe.name.casefold() == "project64.exe")
+        exe_inside_root = root in exe.parents or exe == root
+        if not exe.is_file() or exe.suffix.casefold() != ".exe" or (not exe_inside_root and not is_project64_rom) or (root not in work.parents and work != root) or not work.is_dir():
+            messagebox.showerror(APP, "Executável inválido: " + str(exe) + "\\nSelecione o Project64.exe real (não um atalho .lnk) e mantenha a ROM N64 dentro da pasta raiz.")
             return
         if rom and (not rom.is_file() or rom.suffix.lower() not in (".z64", ".n64", ".v64") or root not in rom.parents):
             messagebox.showerror(APP, "A ROM deve existir e estar dentro da pasta raiz permitida. Formatos aceitos: .z64, .n64 ou .v64.")
