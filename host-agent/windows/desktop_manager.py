@@ -374,7 +374,15 @@ class Manager(tk.Tk):
         p = filedialog.askopenfilename(filetypes=[("Executável Windows", "*.exe"), ("Todos os arquivos", "*.*")])
         if p:
             self.exe.set(p)
-            self.workdir.set(str(Path(p).parent))
+            selected = Path(p).resolve()
+            try:
+                root = Path(self.rootdir.get()).resolve()
+                if self.rom.get().strip():
+                    self.workdir.set(str(Path(self.rom.get().strip()).resolve().parent))
+                elif root in selected.parents or selected == root:
+                    self.workdir.set(str(selected.parent))
+            except Exception:
+                pass
             if not self.gid.get():
                 self.gid.set(Path(p).parent.name.lower().replace(" ", "-"))
             if not self.gtitle.get():
@@ -650,8 +658,10 @@ class Manager(tk.Tk):
                 raise ValueError("Selecione o executável do jogo (.exe). Para ROMs N64, selecione o Project64.exe.")
             exe = Path(exe_text).resolve()
             work = Path(self.workdir.get().strip() or (rom.parent if rom else exe.parent)).resolve()
-            if not exe.is_file() or exe.suffix.lower() != ".exe" or (root not in exe.parents and exe != root):
-                raise ValueError("O executável selecionado precisa ser um .exe existente dentro da pasta raiz permitida. Para N64, escolha Project64.exe.")
+            is_project64_rom = bool(rom and exe.name.casefold() == "project64.exe")
+            exe_inside_root = root in exe.parents or exe == root
+            if not exe.is_file() or exe.suffix.lower() != ".exe" or (not exe_inside_root and not is_project64_rom):
+                raise ValueError("O executável precisa ser um .exe existente. Executáveis de jogos devem ficar na pasta raiz; o Project64.exe pode ficar instalado fora dela quando uma ROM N64 válida estiver selecionada.")
             if not work.is_dir() or (root not in work.parents and work != root):
                 raise ValueError("A pasta de trabalho precisa existir dentro da pasta raiz permitida.")
             if rom and (not rom.is_file() or rom.suffix.lower() not in (".z64", ".n64", ".v64") or (root not in rom.parents and rom != root)):
