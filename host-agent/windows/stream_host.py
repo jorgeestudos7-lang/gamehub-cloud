@@ -121,9 +121,16 @@ async def stream_session(config, session_id, game_id):
     args=profile.get("args",[])
     if not isinstance(args,list) or not all(isinstance(x,str) for x in args):
         raise RuntimeError("Argumentos locais inválidos.")
+    rom_text=profile.get("rom_path")
+    launch_args=list(args)
+    if rom_text:
+        rom=Path(str(rom_text)).resolve()
+        if rom.suffix.lower() not in (".z64",".n64",".v64") or not rom.is_file() or (root not in rom.parents and rom != root):
+            raise RuntimeError("ROM N64 ausente, inválida ou fora de games_root.")
+        launch_args.append(str(rom))
     screen=ScreenTrack(); audio=DesktopAudioTrack()
     try:
-        process=subprocess.Popen([str(exe),*args],cwd=str(work),shell=False)
+        process=subprocess.Popen([str(exe),*launch_args],cwd=str(work),shell=False)
     except Exception:
         screen.stop(); audio.stop()
         raise
