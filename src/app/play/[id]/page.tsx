@@ -37,19 +37,23 @@ export default function PlaySessionPage(){
    pc.addTransceiver("video",{direction:"recvonly"});pc.addTransceiver("audio",{direction:"recvonly"});
    const input=pc.createDataChannel("skyhub-input");
    channelRef.current=input;
+   let offerPosted=false;
+   let signalQueue=Promise.resolve();
+   const publishOffer=()=>{
+    const sdp=pc.localDescription?.sdp;
+    if(!sdp)return;
+    signalQueue=signalQueue.then(async()=>{
+     const response=await fetch("/api/sessions/"+params.id+"/signal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"offer",sdp})});
+     if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.error||"Falha ao enviar candidato ICE.");}
+    }).catch(error=>{if(alive)setStatus(error instanceof Error?error.message:"Falha ao atualizar candidatos ICE.");});
+   };
+   pc.onicecandidate=()=>{if(offerPosted)publishOffer();};
    const offer=await pc.createOffer();await pc.setLocalDescription(offer);
-   await new Promise<void>((resolve,reject)=>{
-    if(pc.iceGatheringState==="complete"){resolve();return;}
-    const timer=window.setTimeout(()=>{
-     const sdp=pc.localDescription?.sdp||"";
-     if(sdp.includes("a=candidate:"))resolve();
-     else reject(new Error("A rede não forneceu candidatos ICE. Configure um servidor TURN para redes restritivas e tente novamente."));
-    },30000);
-    pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==="complete"){window.clearTimeout(timer);resolve();}};
-   });
    const posted=await fetch("/api/sessions/"+params.id+"/signal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"offer",sdp:pc.localDescription?.sdp})});
    if(!posted.ok){const body=await posted.json();throw new Error(body.error||"Não foi possível enviar a oferta WebRTC.");}
-   setStatus("Oferta enviada. Aguardando o host responder...");
+   offerPosted=true;
+   publishOffer();
+   setStatus("Oferta enviada. Negociando candidatos ICE em tempo real...");
    const started=Date.now();
    while(alive&&Date.now()-started<180000){
     const response=await fetch("/api/sessions/"+params.id+"/signal",{cache:"no-store"});
