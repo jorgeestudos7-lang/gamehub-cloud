@@ -917,7 +917,7 @@ class Manager(tk.Tk):
                                 "param([int]$ParentPid, [string]$Installer, [string]$AppPath)\n"
                                 "$ErrorActionPreference = 'Stop'\n"
                                 "try {\n"
-                                "  Wait-Process -Id $ParentPid -ErrorAction Stop\n"
+                                "  while (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 300 }\n"
                                 "  $p = Start-Process -FilePath $Installer -ArgumentList '/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS' -Verb RunAs -Wait -PassThru\n"
                                 "  if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 4) { throw ('Instalador finalizou com código ' + $p.ExitCode) }\n"
                                 "  if (-not (Test-Path -LiteralPath $AppPath -PathType Leaf)) { throw ('Aplicativo atualizado não encontrado: ' + $AppPath) }\n"
