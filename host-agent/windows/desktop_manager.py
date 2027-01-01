@@ -798,7 +798,8 @@ class Manager(tk.Tk):
         if hasattr(self, "update_status"):
             self.update_status.configure(text="●  Consultando servidor de atualizações…", fg="#f0bd73")
         try:
-            req = urllib.request.Request("https://api.github.com/repos/jorgeestudos7-lang/gamehub-cloud/releases/latest",
+            req = urllib.request.Request(
+                "https://api.github.com/repos/jorgeestudos7-lang/gamehub-cloud/releases/latest",
                 headers={"Accept": "application/vnd.github+json", "User-Agent": "SkyHub-Windows"})
             with urllib.request.urlopen(req, timeout=20) as response:
                 release = json.loads(response.read().decode("utf-8"))
@@ -807,87 +808,117 @@ class Manager(tk.Tk):
             if not tag.startswith(prefix):
                 raise ValueError("Versão da central inválida.")
             latest = tag[len(prefix):]
-            def ver(v):
-                parts = v.split(".")
-                if len(parts) != 3 or not all(x.isdigit() for x in parts):
+
+            def ver(value):
+                parts = value.split(".")
+                if len(parts) != 3 or not all(part.isdigit() for part in parts):
                     raise ValueError("Formato de versão inválido.")
                 return tuple(map(int, parts))
+
             if ver(latest) <= ver(APP_VERSION):
-                if hasattr(self, "update_status"):
-                    self.update_status.configure(text="●  Servidor conectado · Aplicativo atualizado", fg=GREEN)
+                self.update_status.configure(text="●  Servidor conectado · Aplicativo atualizado", fg=GREEN)
                 if show_dialog:
                     messagebox.showinfo(APP, "O Sky Hub já está atualizado.\nVersão instalada: " + APP_VERSION)
                 return
-            if hasattr(self, "update_status"):
-                self.update_status.configure(text="●  Nova versão " + latest + " disponível", fg=GREEN)
-            if not messagebox.askyesno(APP, "Nova versão " + latest + " disponível (instalada: " + APP_VERSION + "). Deseja baixar e instalar agora?"):
+
+            self.update_status.configure(text="●  Nova versão " + latest + " disponível", fg=GREEN)
+            if not messagebox.askyesno(
+                APP, "Nova versão " + latest + " disponível (instalada: " + APP_VERSION +
+                "). Deseja baixar e instalar agora?"):
                 return
-            assets = {a.get("name"): a.get("browser_download_url") for a in release.get("assets", [])}
+
+            assets = {asset.get("name"): asset.get("browser_download_url") for asset in release.get("assets", [])}
             installer_url = assets.get("SkyHub-Streaming-Host-Setup.exe")
             checksum_url = assets.get("SkyHub-Streaming-Host-Setup.exe.sha256")
             if not installer_url or not checksum_url:
                 raise ValueError("A central não publicou o instalador e o checksum SHA-256.")
+
             self.update_busy = True
-            win = tk.Toplevel(self)
-            self.update_window = win
-            win.title("Atualização Sky Hub")
-            win.configure(bg=BG)
-            win.geometry("490x210")
-            win.resizable(False, False)
-            win.transient(self)
-            win.grab_set()
-            tk.Label(win, text="ATUALIZAÇÃO DO SKY HUB", bg=BG, fg=TEXT, font=("Segoe UI", 15, "bold")).pack(anchor="w", padx=25, pady=(22, 5))
-            tk.Label(win, text="Nova versão " + latest, bg=BG, fg=GREEN, font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=25)
-            status = tk.Label(win, text="Preparando download seguro…", bg=BG, fg=MUTED, font=("Segoe UI", 9))
-            status.pack(anchor="w", padx=25, pady=(17, 8))
-            progress = ttk.Progressbar(win, mode="indeterminate", length=430)
-            progress.pack(padx=25, fill="x")
-            progress.start(12)
-            tk.Label(win, text="O aplicativo será fechado, atualizado e reiniciado automaticamente.", bg=BG, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w", padx=25, pady=(10, 0))
+            panel = tk.Frame(self.content, bg=PANEL, padx=34, pady=30,
+                             highlightthickness=1, highlightbackground=BORDER)
+            panel.place(relx=0.035, rely=0.04, relwidth=0.93, relheight=0.88)
+            panel.lift()
+            tk.Label(panel, text="◈  SKY HUB  /  CENTRAL DE ATUALIZAÇÃO",
+                     bg=PANEL, fg=ACCENT, font=("Segoe UI", 9, "bold")).pack(anchor="w")
+            tk.Label(panel, text="Atualizando o sistema",
+                     bg=PANEL, fg=TEXT, font=("Segoe UI", 23, "bold")).pack(anchor="w", pady=(14, 5))
+            tk.Label(panel, text="Versão instalada " + APP_VERSION + "   →   Nova versão " + latest,
+                     bg=PANEL, fg=GREEN, font=("Segoe UI", 10, "bold")).pack(anchor="w")
+            status = tk.Label(panel, text="Preparando download seguro…", bg=PANEL, fg=MUTED,
+                              font=("Segoe UI", 10), anchor="w")
+            status.pack(fill="x", pady=(34, 12))
+            progress = ttk.Progressbar(panel, mode="determinate", maximum=100)
+            progress.pack(fill="x")
+            percent = tk.Label(panel, text="0%", bg=PANEL, fg=TEXT, font=("Segoe UI", 10, "bold"))
+            percent.pack(anchor="e", pady=(7, 0))
+            detail = tk.Label(panel, text="O instalador será validado por SHA-256 antes de qualquer alteração.",
+                              bg=PANEL, fg=MUTED, font=("Segoe UI", 9))
+            detail.pack(anchor="w", pady=(20, 0))
+            tk.Label(panel, text="Não desligue o computador durante a instalação.",
+                     bg=PANEL, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w", side="bottom", pady=(24, 0))
+
+            def ui_call(callback):
+                try:
+                    self.after(0, callback)
+                except Exception:
+                    pass
+
+            def set_status(message, value=None):
+                def update():
+                    if not status.winfo_exists():
+                        return
+                    status.configure(text=message)
+                    if value is not None:
+                        progress.configure(value=max(0, min(100, value)))
+                        percent.configure(text=str(max(0, min(100, int(value)))) + "%")
+                ui_call(update)
+
             def worker():
                 temp_path = None
                 try:
-                    def set_status(message):
-                        self.after(0, lambda m=message: status.configure(text=m) if status.winfo_exists() else None)
-                    def download(url, label):
-                        set_status(label)
-                        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "SkyHub-Windows"}), timeout=180) as response:
+                    def download(url, label, low, high):
+                        set_status(label, low)
+                        with urllib.request.urlopen(
+                            urllib.request.Request(url, headers={"User-Agent": "SkyHub-Windows"}),
+                            timeout=180) as response:
                             total = int(response.headers.get("Content-Length", "0") or 0)
-                            chunks, received = [], 0
+                            chunks = []
+                            received = 0
                             while True:
                                 chunk = response.read(256 * 1024)
                                 if not chunk:
                                     break
                                 chunks.append(chunk)
                                 received += len(chunk)
+                                value = low + ((received / total) * (high - low) if total else 0)
                                 if total:
-                                    set_status(label + " " + str(int(received * 100 / total)) + "%")
+                                    set_status(label + "  " + str(int(received * 100 / total)) + "%", value)
                         return b"".join(chunks)
-                    checksum = download(checksum_url, "Baixando checksum SHA-256…").decode("ascii").strip().split()[0].lower()
-                    data = download(installer_url, "Baixando instalador…")
+
+                    checksum_data = download(checksum_url, "Baixando checksum de segurança…", 0, 5)
+                    checksum = checksum_data.decode("ascii").strip().split()[0].lower()
+                    data = download(installer_url, "Baixando instalador…", 5, 85)
+                    set_status("Validando integridade SHA-256…", 90)
                     if hashlib.sha256(data).hexdigest() != checksum:
                         raise ValueError("Checksum SHA-256 inválido. Instalação cancelada.")
+
                     fd, temp_path = tempfile.mkstemp(prefix="SkyHub-Update-", suffix=".exe")
                     with os.fdopen(fd, "wb") as stream:
                         stream.write(data)
+                    set_status("Download concluído e validado. Preparando instalação…", 100)
+
                     def install_and_restart():
-                        progress.stop()
-                        progress.configure(mode="determinate", maximum=100, value=100)
-                        status.configure(text="Download validado. Preparando instalação com permissões do Windows…")
                         try:
-                            # A helper process waits for this GUI process to exit before
-                            # launching the elevated Inno Setup installer. This avoids
-                            # replacing files while the packaged EXE is still running.
+                            status.configure(text="Aguardando confirmação do Windows (UAC)…")
+                            detail.configure(text="A tela do instalador mostrará o andamento da instalação. O Sky Hub será reaberto ao terminar.")
                             helper_path = Path(tempfile.gettempdir()) / ("SkyHub-Update-" + str(os.getpid()) + ".ps1")
                             app_path = Path(sys.executable).resolve()
-                            installer_literal = str(Path(temp_path).resolve()).replace("'", "''")
-                            app_literal = str(app_path).replace("'", "''")
                             helper = (
                                 "param([int]$ParentPid, [string]$Installer, [string]$AppPath)\n"
                                 "$ErrorActionPreference = 'Stop'\n"
                                 "try {\n"
                                 "  Wait-Process -Id $ParentPid -ErrorAction Stop\n"
-                                "  $p = Start-Process -FilePath $Installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS' -Verb RunAs -Wait -PassThru\n"
+                                "  $p = Start-Process -FilePath $Installer -ArgumentList '/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS' -Verb RunAs -Wait -PassThru\n"
                                 "  if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 4) { throw ('Instalador finalizou com código ' + $p.ExitCode) }\n"
                                 "  if (-not (Test-Path -LiteralPath $AppPath -PathType Leaf)) { throw ('Aplicativo atualizado não encontrado: ' + $AppPath) }\n"
                                 "  Start-Process -FilePath $AppPath -WorkingDirectory (Split-Path -Parent $AppPath)\n"
@@ -897,31 +928,36 @@ class Manager(tk.Tk):
                                 "} finally { Remove-Item -LiteralPath $Installer -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue }\n"
                             )
                             helper_path.write_text(helper, encoding="utf-8-sig")
-                            subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
-                                "-File", str(helper_path), "-ParentPid", str(os.getpid()), "-Installer", str(Path(temp_path).resolve()),
-                                "-AppPath", str(app_path)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            subprocess.Popen([
+                                "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+                                "-File", str(helper_path), "-ParentPid", str(os.getpid()),
+                                "-Installer", str(Path(temp_path).resolve()), "-AppPath", str(app_path)],
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                             self.destroy()
                             os._exit(0)
                         except Exception as exc:
                             self.update_busy = False
                             status.configure(text="Não foi possível iniciar o instalador: " + str(exc)[:160], fg=RED)
-                            ttk.Button(win, text="Fechar", command=win.destroy).pack(pady=12)
-                    self.after(0, install_and_restart)
+                            ttk.Button(panel, text="Fechar", command=panel.destroy).pack(anchor="e", pady=18)
+
+                    ui_call(install_and_restart)
                 except Exception as exc:
                     def failed(error=str(exc)):
                         self.update_busy = False
-                        progress.stop()
                         status.configure(text="Falha na atualização: " + error[:180], fg=RED)
-                        ttk.Button(win, text="Fechar", command=win.destroy).pack(pady=12)
-                        if hasattr(self, "update_status"):
-                            self.update_status.configure(text="●  Falha na atualização", fg=RED)
-                    self.after(0, failed)
+                        status.configure(fg=RED)
+                        detail.configure(text="Nenhum arquivo do aplicativo foi substituído. Corrija a conexão e tente novamente.")
+                        ttk.Button(panel, text="Fechar", command=panel.destroy).pack(anchor="e", pady=18)
+                        self.update_status.configure(text="●  Falha na atualização", fg=RED)
+                    ui_call(failed)
+
             threading.Thread(target=worker, daemon=True).start()
         except Exception as exc:
             if hasattr(self, "update_status"):
                 self.update_status.configure(text="●  Servidor de atualizações indisponível", fg=RED)
             if show_dialog:
                 messagebox.showerror(APP, "Falha ao verificar atualização: " + str(exc))
+
 
 if __name__ == "__main__":
     if "--worker" in sys.argv:
