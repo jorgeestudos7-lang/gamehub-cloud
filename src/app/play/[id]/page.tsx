@@ -25,7 +25,10 @@ export default function PlaySessionPage(){
   let alive=true;
   const start=async()=>{
    setStatus("Preparando conexão segura com o computador host...");
-   const pc=new RTCPeerConnection({iceServers:[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]}]});
+   const iceResponse=await fetch("/api/sessions/"+params.id+"/signal",{cache:"no-store"});
+   if(!iceResponse.ok)throw new Error("Não foi possível carregar a configuração de rede da sessão.");
+   const iceConfig=await iceResponse.json();
+   const pc=new RTCPeerConnection({iceServers:iceConfig.ice_servers?.length?iceConfig.ice_servers:[{urls:["stun:stun.cloudflare.com:3478","stun:stun.l.google.com:19302"]}]});
    pcRef.current=pc;
    const remoteStream=new MediaStream();
    pc.ontrack=(event)=>{remoteStream.addTrack(event.track);if(videoRef.current){videoRef.current.srcObject=remoteStream;void videoRef.current.play().catch(()=>setStatus("Clique no vídeo para iniciar áudio e imagem."));}};
@@ -37,7 +40,11 @@ export default function PlaySessionPage(){
    const offer=await pc.createOffer();await pc.setLocalDescription(offer);
    await new Promise<void>((resolve,reject)=>{
     if(pc.iceGatheringState==="complete"){resolve();return;}
-    const timer=window.setTimeout(()=>reject(new Error("Tempo esgotado ao preparar conexão ICE.")),20000);
+    const timer=window.setTimeout(()=>{
+     const sdp=pc.localDescription?.sdp||"";
+     if(sdp.includes("a=candidate:"))resolve();
+     else reject(new Error("A rede não forneceu candidatos ICE. Configure um servidor TURN para redes restritivas e tente novamente."));
+    },30000);
     pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==="complete"){window.clearTimeout(timer);resolve();}};
    });
    const posted=await fetch("/api/sessions/"+params.id+"/signal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"offer",sdp:pc.localDescription?.sdp})});
