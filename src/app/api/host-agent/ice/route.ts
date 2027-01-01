@@ -20,8 +20,10 @@ export async function GET(request:Request){
  if(!/^[0-9a-f-]{36}$/i.test(id))return NextResponse.json({error:"invalid_session_id"},{status:400});
  const {data:session,error}=await auth.supabase.from("game_sessions").select("id,status,host_id").eq("id",id).eq("host_id",auth.hostId).maybeSingle();
  if(error||!session||!["provisioning","active"].includes(session.status))return NextResponse.json({error:"session_not_available"},{status:404});
- const token=process.env.TURNIX_API_TOKEN;
- if(!token)return NextResponse.json({error:"turn_service_not_configured"},{status:503});
+ const rawToken=process.env.TURNIX_API_TOKEN||"";
+ const tokenParts=[...new Set(rawToken.split(/\\s+/).filter(Boolean))];
+ if(tokenParts.length!==1)return NextResponse.json({error:"turn_service_not_configured"},{status:503});
+ const token=tokenParts[0];
  try{
   const response=await fetch("https://turnix.io/api/v1/credentials/ice",{
    method:"POST",
@@ -44,7 +46,7 @@ export async function GET(request:Request){
   if(!ice_servers.some(server=>server.username&&server.credential&&server.urls?.some(url=>url.startsWith("turn:"))))throw new Error("Turnix returned no UDP TURN endpoint");
   return NextResponse.json({ice_servers,turn_available:true,expires_at:payload.expiresAt||null},{headers:{"Cache-Control":"no-store"}});
  }catch(error){
-  console.error("Turnix host ICE integration error",error instanceof Error?error.message:"unknown");
+  console.error("Turnix host ICE integration error; credential request failed (details redacted).");
   return NextResponse.json({error:"turn_credentials_unavailable"},{status:502});
  }
 }
