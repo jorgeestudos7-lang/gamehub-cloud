@@ -508,7 +508,7 @@ class Manager(tk.Tk):
         source_buffer = ctypes.create_string_buffer(raw)
         source = DATA_BLOB(len(raw), ctypes.cast(source_buffer, ctypes.POINTER(ctypes.c_byte)))
         output = DATA_BLOB()
-        if not ctypes.windll.crypt32.CryptProtectData(ctypes.byref(source), "SkyHub admin session", None, None, None, 0, ctypes.byref(output)):
+        if not ctypes.windll.crypt32.CryptProtectData(ctypes.byref(source), ctypes.c_wchar_p("SkyHub admin session"), None, None, None, 0, ctypes.byref(output)):
             raise ctypes.WinError()
         try:
             return base64.b64encode(ctypes.string_at(output.pbData, output.cbData)).decode("ascii")
