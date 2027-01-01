@@ -1,5 +1,5 @@
 from __future__ import annotations
-import argparse, asyncio, base64, ctypes, json, os, subprocess, sys, time, urllib.request, urllib.error
+import argparse, asyncio, ctypes, json, os, subprocess, sys, time, urllib.request, urllib.error
 from pathlib import Path
 
 import av
@@ -190,28 +190,28 @@ async def stream_session(config, session_id, game_id, processes):
             await asyncio.sleep(1)
         if not offer: raise TimeoutError("O jogador não iniciou o player WebRTC.")
         offer_sdp=offer["sdp"]
-        ice_servers=[RTCIceServer(urls=["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"])]
-        marker=next((line.split(":",1)[1].strip() for line in offer_sdp.splitlines() if line.startswith("a=x-skyhub-ice:")),None)
-        if marker:
-            try:
-                raw=base64.urlsafe_b64decode(marker+"="*((4-len(marker)%4)%4))
-                supplied=json.loads(raw.decode("utf-8"))
-                parsed=[]
-                for server in supplied:
-                    if not isinstance(server,dict): continue
-                    urls=server.get("urls",[])
-                    if isinstance(urls,str): urls=[urls]
-                    if not isinstance(urls,list): continue
-                    stun=[u for u in urls if isinstance(u,str) and u.startswith("stun:")]
-                    turn=[u for u in urls if isinstance(u,str) and u.startswith("turn:") and "transport=udp" in u]
-                    if stun: parsed.append(RTCIceServer(urls=stun))
-                    if turn and server.get("username") and server.get("credential"):
-                        parsed.append(RTCIceServer(urls=turn,username=server["username"],credential=server["credential"]))
-                if parsed: ice_servers=parsed
-            except Exception as exc:
-                raise RuntimeError("Credenciais ICE recebidas do player são inválidas: "+str(exc)[:160])
-        clean_sdp="\r\n".join(line for line in offer_sdp.splitlines() if not line.startswith("a=x-skyhub-ice:"))
+        ice_result=request(config["cloud_url"].rstrip("/")+"/api/host-agent/ice?session_id="+session_id,config["host_token"])
+        supplied=ice_result.get("ice_servers")
+        if not isinstance(supplied,list) or not supplied:
+            raise RuntimeError("O servidor não forneceu credenciais TURN para o host.")
+        ice_servers=[]
+        for server in supplied:
+            if not isinstance(server,dict): continue
+            urls=server.get("urls",[])
+            if isinstance(urls,str): urls=[urls]
+            if not isinstance(urls,list): continue
+            valid=[u for u in urls if isinstance(u,str) and (u.startswith("stun:") or (u.startswith("turn:") and "transport=udp" in u))]
+            if not valid: continue
+            if any(u.startswith("turn:") for u in valid):
+                if not server.get("username") or not server.get("credential"): continue
+                ice_servers.append(RTCIceServer(urls=valid,username=server["username"],credential=server["credential"]))
+            else:
+                ice_servers.append(RTCIceServer(urls=valid))
+        if not any(server.username and server.credential for server in ice_servers):
+            raise RuntimeError("Nenhum servidor TURN/UDP utilizável foi recebido para o host.")
+        clean_sdp=offer_sdp
         pc=RTCPeerConnection(RTCConfiguration(iceServers=ice_servers))
+        print("TURN configurado no host; servidores ICE: "+str(len(ice_servers)),flush=True)
         pc.addTrack(screen); pc.addTrack(audio)
         @pc.on("datachannel")
         def on_datachannel(channel):
