@@ -41,8 +41,8 @@ export default function PlaySessionPage(){
    let offerPosted=false;
    let signalQueue=Promise.resolve();
    const withIceCredentials=(sdp:string)=>{
-    const encoded=btoa(unescape(encodeURIComponent(JSON.stringify(iceServers)))).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
-    return sdp.replace(/\\s*$/,"")+"\\r\\na=x-skyhub-ice:"+encoded+"\\r\\n";
+    const encoded=btoa(unescape(encodeURIComponent(JSON.stringify(iceServers)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+    return sdp.replace(/\s*$/,"")+"\r\na=x-skyhub-ice:"+encoded+"\r\n";
    };
    const publishOffer=()=>{
     const rawSdp=pc.localDescription?.sdp;
