@@ -1,5 +1,5 @@
 from __future__ import annotations
-import json, os, subprocess, sys, urllib.request, tkinter as tk, hashlib, tempfile
+import json, os, subprocess, sys, urllib.request, tkinter as tk, hashlib, tempfile, threading
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog
 
@@ -96,7 +96,7 @@ class Manager(tk.Tk):
         brand = tk.Frame(self.sidebar, bg=SIDEBAR, padx=22, pady=24)
         brand.pack(fill="x")
         tk.Label(brand, text="◈  WINMANAGER", bg=SIDEBAR, fg="#ffffff", font=("Segoe UI", 16, "bold")).pack(anchor="w")
-        tk.Label(brand, text="SKY HUB GAMES CLOUD  /  v2.4", bg=SIDEBAR, fg="#7f96b8", font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(5, 0))
+        tk.Label(brand, text="SKY HUB GAMES CLOUD  /  v" + APP_VERSION, bg=SIDEBAR, fg="#7f96b8", font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(5, 0))
         tk.Frame(self.sidebar, bg=BORDER, height=1).pack(fill="x", padx=18, pady=(2, 16))
         tk.Label(self.sidebar, text="WORKSPACE", bg=SIDEBAR, fg="#7186a5", font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=22, pady=(0, 8))
         self.nav_buttons = {}
@@ -343,7 +343,7 @@ class Manager(tk.Tk):
         self.page_heading(page, "Configurações do WinManager", "Preferências locais, diagnóstico e informações desta instalação.")
         overview = tk.Frame(page, bg=BG)
         overview.pack(fill="x")
-        for title, value, note in [("APLICATIVO", "WINMANAGER v2.4", "Gerenciador Windows do Sky Hub"), ("PLATAFORMA", "Sky Hub Games Cloud", "Conexão HTTPS configurável"), ("SEGURANÇA", "Allowlist ativa", "Somente executáveis cadastrados são iniciados")]:
+        for title, value, note in [("APLICATIVO", "WINMANAGER v" + APP_VERSION, "Gerenciador Windows do Sky Hub"), ("PLATAFORMA", "Sky Hub Games Cloud", "Conexão HTTPS configurável"), ("SEGURANÇA", "Allowlist ativa", "Somente executáveis cadastrados são iniciados")]:
             card = self.panel(overview, 16)
             card.pack(side="left", fill="both", expand=True, padx=(0, 9))
             tk.Label(card, text=title, bg=PANEL, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w")
@@ -656,12 +656,12 @@ class Manager(tk.Tk):
                     self.workdir.set(str(Path(selected_exe).parent))
             if not exe_text:
                 raise ValueError("Selecione o executável do jogo (.exe). Para ROMs N64, selecione o Project64.exe.")
-            exe = Path(exe_text).resolve()
+            exe = Path(os.path.expandvars(exe_text.strip().strip('"'))).expanduser().resolve(strict=True)
             work = Path(self.workdir.get().strip() or (rom.parent if rom else exe.parent)).resolve()
             is_project64_rom = bool(rom and exe.name.casefold() == "project64.exe")
             exe_inside_root = root in exe.parents or exe == root
-            if not exe.is_file() or exe.suffix.lower() != ".exe" or (not exe_inside_root and not is_project64_rom):
-                raise ValueError("O executável precisa ser um .exe existente. Executáveis de jogos devem ficar na pasta raiz; o Project64.exe pode ficar instalado fora dela quando uma ROM N64 válida estiver selecionada.")
+            if not exe.is_file() or exe.suffix.casefold() != ".exe" or (not exe_inside_root and not is_project64_rom):
+                raise ValueError("Arquivo selecionado não é um .exe válido: " + str(exe) + ". Selecione Project64.exe real (não atalho .lnk) e mantenha uma ROM N64 selecionada.")
             if not work.is_dir() or (root not in work.parents and work != root):
                 raise ValueError("A pasta de trabalho precisa existir dentro da pasta raiz permitida.")
             if rom and (not rom.is_file() or rom.suffix.lower() not in (".z64", ".n64", ".v64") or (root not in rom.parents and rom != root)):
@@ -787,11 +787,13 @@ class Manager(tk.Tk):
         self.network_metric.configure(text="Configurada" if self.config_data.get("cloud_url") and self.config_data.get("host_id") else "Pendente")
 
     def check_for_updates(self, show_dialog=True):
+        if getattr(self, "update_busy", False):
+            return
         if hasattr(self, "update_status"):
             self.update_status.configure(text="●  Consultando servidor de atualizações…", fg="#f0bd73")
         try:
             req = urllib.request.Request("https://api.github.com/repos/jorgeestudos7-lang/gamehub-cloud/releases/latest",
-                                         headers={"Accept": "application/vnd.github+json", "User-Agent": "SkyHub-Windows"})
+                headers={"Accept": "application/vnd.github+json", "User-Agent": "SkyHub-Windows"})
             with urllib.request.urlopen(req, timeout=20) as response:
                 release = json.loads(response.read().decode("utf-8"))
             tag = str(release.get("tag_name", ""))
@@ -800,45 +802,107 @@ class Manager(tk.Tk):
                 raise ValueError("Versão da central inválida.")
             latest = tag[len(prefix):]
             def ver(v):
-                p = v.split(".")
-                if len(p) != 3 or not all(x.isdigit() for x in p):
+                parts = v.split(".")
+                if len(parts) != 3 or not all(x.isdigit() for x in parts):
                     raise ValueError("Formato de versão inválido.")
-                return tuple(map(int, p))
+                return tuple(map(int, parts))
             if ver(latest) <= ver(APP_VERSION):
                 if hasattr(self, "update_status"):
                     self.update_status.configure(text="●  Servidor conectado · Aplicativo atualizado", fg=GREEN)
                 if show_dialog:
-                    messagebox.showinfo(APP, "O Sky Hub já está atualizado.\\nVersão instalada: " + APP_VERSION + "\\nServidor: conectado.")
+                    messagebox.showinfo(APP, "O Sky Hub já está atualizado.\nVersão instalada: " + APP_VERSION)
                 return
             if hasattr(self, "update_status"):
                 self.update_status.configure(text="●  Nova versão " + latest + " disponível", fg=GREEN)
-            prompt = "Nova versão " + latest + " disponível (instalada: " + APP_VERSION + "). Deseja baixar e instalar agora?"
-            if not messagebox.askyesno(APP, prompt):
+            if not messagebox.askyesno(APP, "Nova versão " + latest + " disponível (instalada: " + APP_VERSION + "). Deseja baixar e instalar agora?"):
                 return
             assets = {a.get("name"): a.get("browser_download_url") for a in release.get("assets", [])}
-            urls = [assets.get("SkyHub-Streaming-Host-Setup.exe"), assets.get("SkyHub-Streaming-Host-Setup.exe.sha256")]
-            if not all(urls):
+            installer_url = assets.get("SkyHub-Streaming-Host-Setup.exe")
+            checksum_url = assets.get("SkyHub-Streaming-Host-Setup.exe.sha256")
+            if not installer_url or not checksum_url:
                 raise ValueError("A central não publicou o instalador e o checksum SHA-256.")
-            def get(url):
-                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "SkyHub-Windows"}), timeout=180) as r:
-                    return r.read()
-            expected = get(urls[1]).decode("ascii").strip().split()[0].lower()
-            data = get(urls[0])
-            if hashlib.sha256(data).hexdigest() != expected:
-                raise ValueError("Checksum SHA-256 inválido; instalação bloqueada.")
-            fd, path = tempfile.mkstemp(prefix="SkyHub-Update-", suffix=".exe")
-            with os.fdopen(fd, "wb") as stream:
-                stream.write(data)
-            if hasattr(self, "update_status"):
-                self.update_status.configure(text="●  Atualização validada · iniciando instalador", fg=GREEN)
-            subprocess.Popen([path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"],
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            self.destroy()
+            self.update_busy = True
+            win = tk.Toplevel(self)
+            self.update_window = win
+            win.title("Atualização Sky Hub")
+            win.configure(bg=BG)
+            win.geometry("490x210")
+            win.resizable(False, False)
+            win.transient(self)
+            win.grab_set()
+            tk.Label(win, text="ATUALIZAÇÃO DO SKY HUB", bg=BG, fg=TEXT, font=("Segoe UI", 15, "bold")).pack(anchor="w", padx=25, pady=(22, 5))
+            tk.Label(win, text="Nova versão " + latest, bg=BG, fg=GREEN, font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=25)
+            status = tk.Label(win, text="Preparando download seguro…", bg=BG, fg=MUTED, font=("Segoe UI", 9))
+            status.pack(anchor="w", padx=25, pady=(17, 8))
+            progress = ttk.Progressbar(win, mode="indeterminate", length=430)
+            progress.pack(padx=25, fill="x")
+            progress.start(12)
+            tk.Label(win, text="O aplicativo será fechado, atualizado e reiniciado automaticamente.", bg=BG, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w", padx=25, pady=(10, 0))
+            def worker():
+                temp_path = None
+                try:
+                    def set_status(message):
+                        self.after(0, lambda m=message: status.configure(text=m) if status.winfo_exists() else None)
+                    def download(url, label):
+                        set_status(label)
+                        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "SkyHub-Windows"}), timeout=180) as response:
+                            total = int(response.headers.get("Content-Length", "0") or 0)
+                            chunks, received = [], 0
+                            while True:
+                                chunk = response.read(256 * 1024)
+                                if not chunk:
+                                    break
+                                chunks.append(chunk)
+                                received += len(chunk)
+                                if total:
+                                    set_status(label + " " + str(int(received * 100 / total)) + "%")
+                        return b"".join(chunks)
+                    checksum = download(checksum_url, "Baixando checksum SHA-256…").decode("ascii").strip().split()[0].lower()
+                    data = download(installer_url, "Baixando instalador…")
+                    if hashlib.sha256(data).hexdigest() != checksum:
+                        raise ValueError("Checksum SHA-256 inválido. Instalação cancelada.")
+                    fd, temp_path = tempfile.mkstemp(prefix="SkyHub-Update-", suffix=".exe")
+                    with os.fdopen(fd, "wb") as stream:
+                        stream.write(data)
+                    def install_and_restart():
+                        progress.stop()
+                        progress.configure(mode="determinate", maximum=100, value=100)
+                        status.configure(text="Download validado. Instalando…")
+                        self.destroy()
+                        try:
+                            proc = subprocess.Popen([temp_path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"],
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            code = proc.wait()
+                            if code != 0:
+                                raise RuntimeError("Instalador finalizou com código " + str(code))
+                            install_root = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
+                            installed = install_root / "Sky Hub" / "Host Agent" / "stream-host" / "SkyHub-Stream-Host.exe"
+                            if not installed.is_file():
+                                raise RuntimeError("Executável atualizado não encontrado em " + str(installed))
+                            subprocess.Popen([str(installed)], cwd=str(installed.parent),
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                        except Exception as exc:
+                            try:
+                                import ctypes
+                                ctypes.windll.user32.MessageBoxW(0, "A atualização falhou: " + str(exc), "Sky Hub Games Cloud", 0x10)
+                            except Exception:
+                                pass
+                    self.after(0, install_and_restart)
+                except Exception as exc:
+                    def failed(error=str(exc)):
+                        self.update_busy = False
+                        progress.stop()
+                        status.configure(text="Falha na atualização: " + error[:180], fg=RED)
+                        ttk.Button(win, text="Fechar", command=win.destroy).pack(pady=12)
+                        if hasattr(self, "update_status"):
+                            self.update_status.configure(text="●  Falha na atualização", fg=RED)
+                    self.after(0, failed)
+            threading.Thread(target=worker, daemon=True).start()
         except Exception as exc:
             if hasattr(self, "update_status"):
                 self.update_status.configure(text="●  Servidor de atualizações indisponível", fg=RED)
             if show_dialog:
-                messagebox.showerror(APP, "Falha ao verificar/instalar atualização: " + str(exc))
+                messagebox.showerror(APP, "Falha ao verificar atualização: " + str(exc))
 
 if __name__ == "__main__":
     if "--worker" in sys.argv:
