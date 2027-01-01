@@ -3,6 +3,15 @@ import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 export const runtime="nodejs";
 const admin=()=>createAdminClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.SUPABASE_SERVICE_ROLE_KEY!,{auth:{persistSession:false,autoRefreshToken:false}});
+function iceServers(){
+ const urls=(process.env.SKYHUB_TURN_URLS||"").split(",").map(v=>v.trim()).filter(Boolean);
+ const servers: Array<{urls:string|string[];username?:string;credential?:string}>=[
+  {urls:["stun:stun.cloudflare.com:3478","stun:stun.l.google.com:19302"]}
+ ];
+ if(urls.length&&process.env.SKYHUB_TURN_USERNAME&&process.env.SKYHUB_TURN_CREDENTIAL)
+  servers.push({urls,username:process.env.SKYHUB_TURN_USERNAME,credential:process.env.SKYHUB_TURN_CREDENTIAL});
+ return servers;
+}
 async function ownedSession(id:string){
  const auth=await createClient(); const {data:{user},error}=await auth.auth.getUser();
  if(error||!user)return {error:NextResponse.json({error:"authentication_required"},{status:401})};
@@ -16,7 +25,7 @@ export async function GET(_request:Request,context:{params:Promise<{id:string}>}
  const result=await ownedSession(id);if("error" in result)return result.error;
  const {data,error}=await result.db.from("game_session_signals").select("signal_type,sdp,created_at").eq("session_id",id).eq("sender","host").maybeSingle();
  if(error)return NextResponse.json({error:"signal_read_failed"},{status:500});
- return NextResponse.json({answer:data||null},{headers:{"Cache-Control":"no-store"}});
+ return NextResponse.json({answer:data||null,ice_servers:iceServers()},{headers:{"Cache-Control":"no-store"}});
 }
 export async function POST(request:Request,context:{params:Promise<{id:string}>}){
  const {id}=await context.params;if(!/^[0-9a-f-]{36}$/i.test(id))return NextResponse.json({error:"invalid_session_id"},{status:400});
