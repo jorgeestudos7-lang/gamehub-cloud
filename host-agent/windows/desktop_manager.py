@@ -1,9 +1,9 @@
 from __future__ import annotations
-import json, os, subprocess, sys, urllib.request, tkinter as tk
+import json, os, subprocess, sys, urllib.request, tkinter as tk, hashlib, tempfile
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog
 
-APP = "WINMANAGER — Sky Hub Games Cloud"
+APP = "WINMANAGER — Sky Hub Games Cloud"\nAPP_VERSION = "0.3.1"
 ROOT = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "SkyHub" / "HostAgent"
 CONFIG_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "SkyHub" / "HostAgent"
 CONFIG = CONFIG_DIR / "stream-agent.json"
@@ -117,7 +117,7 @@ class Manager(tk.Tk):
         self.page_title.pack(side="left")
         self.status_badge = tk.Label(top, text="●  HOST OFFLINE", bg="#392b28", fg="#f4bd83",
                                      padx=13, pady=8, font=("Segoe UI", 8, "bold"))
-        self.status_badge.pack(side="right")
+        self.status_badge.pack(side="right")\n        ttk.Button(top, text="Atualizações", command=self.check_for_updates).pack(side="right", padx=(0, 10))
         tk.Frame(self.main, bg=BORDER, height=1).pack(fill="x", padx=30)
         self.content = tk.Frame(self.main, bg=BG, padx=30, pady=24)
         self.content.pack(fill="both", expand=True)
@@ -660,6 +660,41 @@ class Manager(tk.Tk):
         self.games_metric.configure(text=str(len(self.games)))
         self.auth_metric.configure(text="Conectada" if self.access_token else "Desconectada")
         self.network_metric.configure(text="Configurada" if self.config_data.get("cloud_url") and self.config_data.get("host_id") else "Pendente")
+
+    def check_for_updates(self):
+        try:
+            req = urllib.request.Request("https://api.github.com/repos/jorgeestudos7-lang/gamehub-cloud/releases/latest",
+                                         headers={"Accept": "application/vnd.github+json", "User-Agent": "SkyHub-Windows"})
+            with urllib.request.urlopen(req, timeout=20) as response:
+                release = json.loads(response.read().decode("utf-8"))
+            tag = str(release.get("tag_name", ""))
+            prefix = "skyhub-stream-v"
+            if not tag.startswith(prefix):
+                raise ValueError("Versão da central inválida.")
+            latest = tag[len(prefix):]
+            def ver(v):
+                p = v.split(".")
+                if len(p) != 3 or not all(x.isdigit() for x in p): raise ValueError("Formato de versão inválido.")
+                return tuple(map(int, p))
+            if ver(latest) <= ver(APP_VERSION):
+                messagebox.showinfo(APP, "O Sky Hub já está atualizado. Versão " + APP_VERSION)
+                return
+            assets = {a.get("name"): a.get("browser_download_url") for a in release.get("assets", [])}
+            urls = [assets.get("SkyHub-Streaming-Host-Setup.exe"), assets.get("SkyHub-Streaming-Host-Setup.exe.sha256")]
+            if not all(urls): raise ValueError("A central não publicou instalador e checksum.")
+            def get(url):
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent":"SkyHub-Windows"}), timeout=180) as r: return r.read()
+            expected = get(urls[1]).decode("ascii").strip().split()[0].lower()
+            data = get(urls[0])
+            if hashlib.sha256(data).hexdigest() != expected: raise ValueError("Checksum SHA-256 inválido; instalação bloqueada.")
+            if not messagebox.askyesno(APP, f"Nova versão {latest} disponível. Deseja baixar e instalar agora? O aplicativo será fechado durante a atualização."): return
+            fd, path = tempfile.mkstemp(prefix="SkyHub-Update-", suffix=".exe")
+            with os.fdopen(fd, "wb") as stream: stream.write(data)
+            subprocess.Popen([path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"],
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self.destroy()
+        except Exception as exc:
+            messagebox.showerror(APP, "Falha ao verificar/instalar atualização: " + str(exc))
 
 if __name__ == "__main__":
     if "--worker" in sys.argv:
