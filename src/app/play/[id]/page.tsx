@@ -25,10 +25,11 @@ export default function PlaySessionPage(){
   let alive=true;
   const start=async()=>{
    setStatus("Preparando conexão segura com o computador host...");
-   const iceResponse=await fetch("/api/sessions/"+params.id+"/signal",{cache:"no-store"});
+   const iceResponse=await fetch("/api/sessions/"+params.id+"/ice",{cache:"no-store"});
    if(!iceResponse.ok)throw new Error("Não foi possível carregar a configuração de rede da sessão.");
    const iceConfig=await iceResponse.json();
-   const pc=new RTCPeerConnection({iceServers:iceConfig.ice_servers?.length?iceConfig.ice_servers:[{urls:["stun:stun.cloudflare.com:3478","stun:stun.l.google.com:19302"]}]});
+   const iceServers=iceConfig.ice_servers?.length?iceConfig.ice_servers:[{urls:["stun:stun.cloudflare.com:3478","stun:stun.l.google.com:19302"]}];
+   const pc=new RTCPeerConnection({iceServers});
    pcRef.current=pc;
    const remoteStream=new MediaStream();
    pc.ontrack=(event)=>{remoteStream.addTrack(event.track);if(videoRef.current){videoRef.current.srcObject=remoteStream;void videoRef.current.play().catch(()=>setStatus("Clique no vídeo para iniciar áudio e imagem."));}};
@@ -39,9 +40,14 @@ export default function PlaySessionPage(){
    channelRef.current=input;
    let offerPosted=false;
    let signalQueue=Promise.resolve();
+   const withIceCredentials=(sdp:string)=>{
+    const encoded=btoa(unescape(encodeURIComponent(JSON.stringify(iceServers)))).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+    return sdp.replace(/\\s*$/,"")+"\\r\\na=x-skyhub-ice:"+encoded+"\\r\\n";
+   };
    const publishOffer=()=>{
-    const sdp=pc.localDescription?.sdp;
-    if(!sdp)return;
+    const rawSdp=pc.localDescription?.sdp;
+    if(!rawSdp)return;
+    const sdp=withIceCredentials(rawSdp);
     signalQueue=signalQueue.then(async()=>{
      const response=await fetch("/api/sessions/"+params.id+"/signal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"offer",sdp})});
      if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.error||"Falha ao enviar candidato ICE.");}
@@ -49,7 +55,7 @@ export default function PlaySessionPage(){
    };
    pc.onicecandidate=()=>{if(offerPosted)publishOffer();};
    const offer=await pc.createOffer();await pc.setLocalDescription(offer);
-   const posted=await fetch("/api/sessions/"+params.id+"/signal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"offer",sdp:pc.localDescription?.sdp})});
+   const posted=await fetch("/api/sessions/"+params.id+"/signal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"offer",sdp:withIceCredentials(pc.localDescription?.sdp||"")})});
    if(!posted.ok){const body=await posted.json();throw new Error(body.error||"Não foi possível enviar a oferta WebRTC.");}
    offerPosted=true;
    publishOffer();
@@ -83,7 +89,7 @@ export default function PlaySessionPage(){
     <video ref={videoRef} autoPlay playsInline muted={muted} onPointerMove={pointer} onPointerDown={click} onClick={()=>{void videoRef.current?.play().catch(()=>undefined);}} onContextMenu={e=>e.preventDefault()} style={{width:"100%",height:"100%",objectFit:"contain",touchAction:"none"}}/>
     <span style={{position:"absolute",bottom:12,left:14,color:"white",background:"#0009",padding:"6px 10px",borderRadius:8,fontSize:12,pointerEvents:"none"}}>Teclado e mouse • Clique no vídeo para interagir</span>
    </div>
-   <div className="player-payment-note"><strong>Conexão WebRTC direta</strong><span>Vídeo e áudio são enviados pelo computador host ao navegador. O computador precisa permanecer ligado, com o Sky Hub Stream Host aberto e o jogo configurado na lista permitida. Esta versão inicial usa STUN; algumas redes podem exigir servidor TURN.</span></div>
+   <div className="player-payment-note"><strong>Conexão WebRTC com TURN</strong><span>Vídeo, áudio e controles são transmitidos pelo WebRTC. O Sky Hub solicita credenciais TURN temporárias para atravessar NAT e redes restritivas; o token de administração permanece somente no servidor.</span></div>
    <button type="button" className="admin-secondary" onClick={()=>{setMuted(v=>!v);if(videoRef.current)videoRef.current.muted=!muted;}}>{muted?"Ativar áudio":"Silenciar áudio"}</button>
   </section>
  </main>;
