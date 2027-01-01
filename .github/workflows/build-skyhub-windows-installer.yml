@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "host-agent/windows/**"
+      - "src/app/api/host-manager/catalog/route.ts"
       - ".github/workflows/build-skyhub-windows-installer.yml"
   workflow_dispatch:
 
