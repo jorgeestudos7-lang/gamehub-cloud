@@ -277,13 +277,16 @@ class Manager(tk.Tk):
         self.gid = tk.StringVar()
         self.gtitle = tk.StringVar()
         self.exe = tk.StringVar()
+        self.rom = tk.StringVar()
         self.workdir = tk.StringVar()
         self.args = tk.StringVar()
         self.image = tk.StringVar()
         self.field(form, "ID / slug do catálogo", self.gid)
         self.field(form, "Nome para exibição", self.gtitle)
         self.field(form, "Executável do jogo (.exe)", self.exe)
-        ttk.Button(form, text="Procurar executável", command=self.choose_exe).pack(anchor="w", pady=(2, 3))
+        ttk.Button(form, text="Procurar executável (jogo .exe ou Project64.exe)", command=self.choose_exe).pack(anchor="w", pady=(2, 3))
+        self.field(form, "ROM Nintendo 64 (.z64, .n64, .v64) — opcional", self.rom)
+        ttk.Button(form, text="Selecionar ROM N64", command=self.choose_rom).pack(anchor="w", pady=(2, 3))
         self.field(form, "Pasta de trabalho do jogo", self.workdir)
         ttk.Button(form, text="Selecionar pasta do jogo", command=self.choose_game_folder).pack(anchor="w", pady=(2, 3))
         self.field(form, "Argumentos opcionais", self.args)
@@ -357,6 +360,13 @@ class Manager(tk.Tk):
                 self.gid.set(Path(p).parent.name.lower().replace(" ", "-"))
             if not self.gtitle.get():
                 self.gtitle.set(Path(p).parent.name)
+
+    def choose_rom(self):
+        p = filedialog.askopenfilename(filetypes=[("ROM Nintendo 64", "*.z64 *.n64 *.v64"), ("Todos os arquivos", "*.*")])
+        if p:
+            self.rom.set(p)
+            if not self.workdir.get().strip():
+                self.workdir.set(str(Path(p).parent))
 
     def choose_game_folder(self):
         p = filedialog.askdirectory(initialdir=self.rootdir.get() or None)
@@ -504,6 +514,7 @@ class Manager(tk.Tk):
         self.gid.set(gid)
         self.gtitle.set(game.get("title") or profile.get("title", gid))
         self.exe.set(profile.get("executable", ""))
+        self.rom.set(profile.get("rom_path") or "")
         self.workdir.set(profile.get("working_directory", ""))
         self.args.set(" ".join(profile.get("args", [])))
         self.image.set(profile.get("image_path", ""))
@@ -535,12 +546,17 @@ class Manager(tk.Tk):
         try:
             exe = Path(self.exe.get().strip()).resolve()
             root = Path(self.rootdir.get()).resolve()
-            work = Path(self.workdir.get().strip() or exe.parent).resolve()
+            rom_text = self.rom.get().strip()
+            rom = Path(rom_text).resolve() if rom_text else None
+            work = Path(self.workdir.get().strip() or (rom.parent if rom else exe.parent)).resolve()
         except Exception:
             messagebox.showerror(APP, "Caminho inválido.")
             return
         if not exe.is_file() or exe.suffix.lower() != ".exe" or root not in exe.parents or (root not in work.parents and work != root) or not work.is_dir():
-            messagebox.showerror(APP, "O executável .exe e a pasta de trabalho precisam existir dentro da pasta raiz permitida.")
+            messagebox.showerror(APP, "O executável (.exe ou Project64.exe) e a pasta de trabalho precisam existir dentro da pasta raiz permitida.")
+            return
+        if rom and (not rom.is_file() or rom.suffix.lower() not in (".z64", ".n64", ".v64") or root not in rom.parents):
+            messagebox.showerror(APP, "A ROM deve existir e estar dentro da pasta raiz permitida. Formatos aceitos: .z64, .n64 ou .v64.")
             return
         try:
             from urllib.parse import quote
@@ -560,7 +576,7 @@ class Manager(tk.Tk):
             if not created or not created[0].get("id"):
                 raise ValueError("O catálogo não retornou o identificador do novo jogo.")
             profile = {"title": payload["title"], "enabled": False, "game_id": created[0]["id"],
-                       "executable": str(exe), "args": shlex.split(self.args.get(), posix=False),
+                       "executable": str(exe), "args": shlex.split(self.args.get(), posix=False), "rom_path": str(rom) if rom else None,
                        "working_directory": str(work), "image_path": self.image.get().strip()}
             self.games[gid] = profile
             ROOT.mkdir(parents=True, exist_ok=True)
@@ -600,12 +616,15 @@ class Manager(tk.Tk):
             messagebox.showerror(APP, "Caminho inválido.")
             return
         if not exe.is_file() or exe.suffix.lower() != ".exe" or root not in exe.parents or (root not in work.parents and work != root) or not work.is_dir():
-            messagebox.showerror(APP, "Selecione um .exe existente e uma pasta de trabalho dentro da pasta raiz permitida.")
+            messagebox.showerror(APP, "O executável (.exe ou Project64.exe) e a pasta de trabalho precisam existir dentro da pasta raiz permitida.")
+            return
+        if rom and (not rom.is_file() or rom.suffix.lower() not in (".z64", ".n64", ".v64") or root not in rom.parents):
+            messagebox.showerror(APP, "A ROM deve existir e estar dentro da pasta raiz permitida. Formatos aceitos: .z64, .n64 ou .v64.")
             return
         try:
             import shlex
             profile = {"title": game.get("title", gid), "enabled": False, "game_id": game["id"],
-                       "executable": str(exe), "args": shlex.split(self.args.get(), posix=False),
+                       "executable": str(exe), "args": shlex.split(self.args.get(), posix=False), "rom_path": str(rom) if rom else None,
                        "working_directory": str(work), "image_path": self.image.get().strip()}
             self.games[gid] = profile
             ROOT.mkdir(parents=True, exist_ok=True)
