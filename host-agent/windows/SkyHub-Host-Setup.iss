@@ -17,13 +17,15 @@ OutputDir=output
 OutputBaseFilename=SkyHub-Streaming-Host-Setup
 Compression=lzma2
 SolidCompression=yes
-WizardStyle=modern\nSetupIconFile=skyhub.ico
+WizardStyle=modern
+SetupIconFile=skyhub.ico
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 UninstallDisplayName=Sky Hub Host Agent
 Uninstallable=yes
-CloseApplications=yes\nRestartApplications=yes
+CloseApplications=yes
+RestartApplications=yes
 DisableProgramGroupPage=yes
 SetupLogging=yes
 
