@@ -21,7 +21,7 @@ export async function GET(request:Request){
  const {data:session,error}=await auth.supabase.from("game_sessions").select("id,status,host_id").eq("id",id).eq("host_id",auth.hostId).maybeSingle();
  if(error||!session||!["provisioning","active"].includes(session.status))return NextResponse.json({error:"session_not_available"},{status:404});
  const rawToken=process.env.TURNIX_API_TOKEN||"";
- const tokenParts=[...new Set(rawToken.split(/\\s+/).filter(Boolean))];
+ const tokenParts=[...new Set(rawToken.split(/\s+/).filter(Boolean))];
  if(tokenParts.length!==1)return NextResponse.json({error:"turn_service_not_configured"},{status:503});
  const token=tokenParts[0];
  try{
