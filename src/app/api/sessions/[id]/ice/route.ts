@@ -17,8 +17,10 @@ export async function GET(request:Request,context:{params:Promise<{id:string}>})
  if(error||!session)return NextResponse.json({error:"session_not_found"},{status:404});
  if(!["provisioning","active"].includes(session.status))return NextResponse.json({error:"session_not_active"},{status:409});
 
- const token=process.env.TURNIX_API_TOKEN;
- if(!token)return NextResponse.json({ice_servers:fallback,turn_available:false,turn_reason:"TURNIX_API_TOKEN não configurado"},{headers:{"Cache-Control":"no-store"}});
+ const rawToken=process.env.TURNIX_API_TOKEN||"";
+ const tokenParts=[...new Set(rawToken.split(/\\s+/).filter(Boolean))];
+ if(tokenParts.length!==1)return NextResponse.json({error:"turn_service_not_configured",detail:"TURNIX_API_TOKEN inválido ou com linhas duplicadas."},{status:503});
+ const token=tokenParts[0];
  const forwarded=request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
  const clientIp=forwarded||request.headers.get("x-real-ip")||"";
  const headers:Record<string,string>={Authorization:`Bearer ${token}`,"Content-Type":"application/json"};
@@ -37,7 +39,7 @@ export async function GET(request:Request,context:{params:Promise<{id:string}>})
   if(!Array.isArray(payload.iceServers)||payload.iceServers.length<2)throw new Error("Resposta ICE inválida do Turnix");
   return NextResponse.json({ice_servers:payload.iceServers,turn_available:true,expires_at:payload.expiresAt||null},{headers:{"Cache-Control":"no-store"}});
  } catch(error) {
-  console.error("Turnix integration error",error instanceof Error?error.message:"unknown");
+  console.error("Turnix integration error; credential request failed (details redacted).");
   return NextResponse.json({error:"turn_credentials_unavailable"},{status:502});
  }
 }
